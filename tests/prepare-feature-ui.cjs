@@ -1,0 +1,14 @@
+'use strict';
+const fs=require('fs'),path=require('path'),cp=require('child_process');
+const project=path.join(__dirname,'fixtures/Feature UI'),home=path.join(__dirname,'state/feature-ui');
+fs.mkdirSync(project,{recursive:true});
+const root=path.join(project,'History Review.tex');
+if(!fs.existsSync(root))fs.writeFileSync(root,'\\documentclass{article}\n\\begin{document}\nVersion one: local history review.\n\\end{document}\n');
+process.env.LATEX_DESK_HOME=home;
+const core=require('../runtime/core.cjs'),resources=path.resolve(__dirname,'../LaTeX Desk.app/Contents/Resources'),dep=core.dependencies();
+const env={...process.env,ELECTRON_RUN_AS_NODE:'1'};
+const args=[path.join(resources,'runtime/cli.cjs'),'prepare',root,root,'isolated',resources,'approved'];
+const value=JSON.parse(cp.execFileSync(dep.executable,args,{env,encoding:'utf8'}));if(!value.ok)throw Error(value.error);
+const m=value.result;fs.cpSync(path.join(__dirname,'qa-extension'),path.join(m.extensions,'latex-desk-qa'),{recursive:true});
+core.atomic(path.join(__dirname,'state/feature-ui-manifest.json'),m);
+if(process.argv.includes('--launch')){args[1]='launch';console.log(cp.execFileSync(dep.executable,args,{env,encoding:'utf8'}));}else console.log(JSON.stringify(m,null,2));

@@ -1,0 +1,31 @@
+{
+ "name":"latex-desk", "displayName":"LaTeX Desk", "publisher":"latex-desk", "version":"0.4.0", "license":"MIT",
+ "description":"A focused local writing desk for LaTeX Workshop.", "engines":{"vscode":"^1.114.0"},
+ "main":"./extension.cjs", "activationEvents":["onStartupFinished"],
+ "extensionDependencies":["James-Yu.latex-workshop"],
+ "capabilities":{"untrustedWorkspaces":{"supported":false}},
+ "contributes":{
+  "commands":[
+   {"command":"latexDesk.build","title":"Build PDF","category":"LaTeX Desk","icon":"$(play)"},
+   {"command":"latexDesk.sync","title":"Show in PDF (Option+Command+J)","category":"LaTeX Desk","icon":"$(go-to-file)"},
+   {"command":"latexDesk.preview","title":"Restore Source and PDF Layout","category":"LaTeX Desk","icon":"$(layout)"},
+   {"command":"latexDesk.log","title":"Show Build Log","category":"LaTeX Desk"},
+   {"command":"latexDesk.files","title":"Toggle Files","category":"LaTeX Desk","icon":"$(files)"},
+   {"command":"latexDesk.history","title":"Show Source History","category":"LaTeX Desk","icon":"$(history)"},
+   {"command":"latexDesk.nameVersion","title":"Save a Named Version","category":"LaTeX Desk","icon":"$(tag)"},
+   {"command":"latexDesk.openFile","title":"Open File in Source Group","category":"LaTeX Desk"},
+   {"command":"latexDesk.refreshFiles","title":"Refresh Files","category":"LaTeX Desk","icon":"$(refresh)"},
+   {"command":"latexDesk.stop","title":"Cancel Build","category":"LaTeX Desk"},
+   {"command":"latexDesk.recipe","title":"Choose Existing Project Recipe","category":"LaTeX Desk"}
+  ],
+  "viewsContainers":{"activitybar":[{"id":"latexDesk","title":"LaTeX Desk","icon":"files.svg"}]},
+  "views":{"latexDesk":[{"id":"latexDesk.projectFiles","name":"Files"}]},
+  "menus":{"view/title":[{"command":"latexDesk.refreshFiles","when":"view == latexDesk.projectFiles","group":"navigation"}],"editor/title":[
+   {"command":"latexDesk.build","when":"resourceExtname == .tex","group":"navigation@1"},
+   {"command":"latexDesk.sync","when":"resourceExtname == .tex","group":"navigation@2"},
+   {"command":"latexDesk.preview","when":"resourceExtname == .tex","group":"navigation@3"},
+   {"command":"latexDesk.history","when":"resourceExtname == .tex","group":"navigation@4"}
+  ]},
+  "configuration":{"title":"LaTeX Desk","properties":{"latexDesk.manifest":{"type":"string","default":"","scope":"window","description":"Managed project descriptor. Do not copy this setting into a manuscript."}}}
+ }
+}

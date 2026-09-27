@@ -1,0 +1,27 @@
+.DS_Store
+build/
+LaTeX Desk.app/
+LaTeX Desk.zip
+LaTeX Desk.dmg
+tests/state/
+tests/edge-state/
+tests/fixtures/**/output/
+tests/fixtures/**/author-output/
+tests/fixtures/**/*.pdf
+tests/*-failure.json
+
+# Local manuscripts, generated fixtures, reports, and maintainer handoff notes.
+test/
+tests/testproject/
+tests/fixtures/
+tests/*.json
+AGENTS.md
+PROJECT_STATE.md
+docs/VALIDATION.md
+
+# Local publication staging and credentials.
+release/
+.env
+.env.*
+*.pem
+*.key

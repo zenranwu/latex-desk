@@ -1,0 +1,50 @@
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('assert/strict');
+process.env.LATEX_DESK_HOME=path.join(__dirname,'state/history-unit');
+const core=require('../runtime/core.cjs'),{History,changes}=require('../runtime/history.cjs');
+const project=path.join(__dirname,'fixtures/History Unit'),session=path.join(core.HOME,'projects/unit');
+fs.rmSync(project,{recursive:true,force:true});fs.rmSync(core.HOME,{recursive:true,force:true});fs.mkdirSync(project,{recursive:true});
+const root=path.join(project,'main.tex'),m={project,root,session};const checks=[];
+function put(file,text){const p=path.join(project,file);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,text);return p;}
+function check(name,fn){fn();checks.push(name);}
+async function run(){
+ put('main.tex','\\documentclass{article}\nInitial draft.\n');put('chapter/中文 & <draft>.tex','First chapter.\n');put('refs.bib','@article{one}\n');
+ put('output/cache.tex','Excluded output');put('.vscode/settings.json','{}');put('figure.pdf','%PDF-1.7');
+ const originals=[root,path.join(project,'.vscode/settings.json')].map(p=>fs.readFileSync(p));
+ const store=new History(m),first=await store.capture('Project opened');
+ check('Baseline captures only eligible project source',()=>assert.deepEqual(Object.keys(first.files).sort(),['chapter/中文 & <draft>.tex','main.tex','refs.bib']));
+ check('Opening history never modifies source or author settings',()=>[root,path.join(project,'.vscode/settings.json')].forEach((p,i)=>assert.deepEqual(fs.readFileSync(p),originals[i])));
+ assert.equal((await store.capture()).id,first.id);checks.push('Unchanged captures are deduplicated');
+ put('main.tex','Second draft.\n');const second=await store.capture('Saved main.tex');
+ check('Prior source remains readable after modification',()=>assert.equal(fs.readFileSync(root,'utf8'),'Second draft.\n'));
+ assert.equal(await store.content(first.id,'main.tex'),originals[0].toString());checks.push('Old versions preserve exact source');
+ const objectCount=fs.readdirSync(path.join(session,'history/objects')).length;
+ check('Unchanged files share content-addressed objects',()=>assert.equal(objectCount,4));
+ put('appendix.tex','New appendix.');fs.unlinkSync(path.join(project,'refs.bib'));const third=await store.capture();
+ check('Added and deleted files are compared between arbitrary versions',()=>assert.deepEqual(changes(first.files,third.files),[{file:'appendix.tex',kind:'Added'},{file:'main.tex',kind:'Modified'},{file:'refs.bib',kind:'Deleted'}]));
+ assert.equal(await store.content(third.id,'refs.bib'),'');assert.equal(await store.content(first.id,'refs.bib'),'@article{one}\n');checks.push('Deleted sources remain available in earlier versions');
+ await store.label(second.id,'  Submitted 中文  ');check('Named versions persist after reopening',()=>assert.equal(new History(m).labels()[second.id],'Submitted 中文'));
+ await store.label(second.id,'');check('Clearing a version name preserves the revision',()=>assert.equal(store.labels()[second.id],undefined));
+ await assert.rejects(store.label(second.id,'bad\nname'),/one line/);await assert.rejects(store.content('../../outside','main.tex'),/Unknown/);checks.push('Names and revision IDs are validated');
+ put('main.tex','Latest disk text');const jobs=['Save A','Save B','Save C'].map(text=>store.capture('Saved main.tex',{file:root,bytes:Buffer.from(text)}));
+ const saved=await Promise.all(jobs);assert.deepEqual(await Promise.all(saved.map(r=>store.content(r.id,'main.tex'))),['Save A','Save B','Save C']);checks.push('Rapid saves preserve each event’s bytes in order');
+ const forced=await store.capture('Named version',undefined,true);assert.notEqual(forced.id,(await store.capture('Named version',undefined,true)).id);checks.push('Explicit named checkpoints can share source content');
+ const before=(await store.list()).length;put('large.tex',Buffer.alloc(2*1024*1024+1,65));await assert.rejects(store.capture(),/2 MB/);assert.equal((await store.list()).length,before);fs.unlinkSync(path.join(project,'large.tex'));checks.push('Oversize source cannot commit an incomplete snapshot');
+ put('bad.tex',Buffer.from([0xff,0xfe]));await assert.rejects(store.capture(),/UTF-8/);fs.unlinkSync(path.join(project,'bad.tex'));checks.push('Non-UTF8 source fails explicitly without altering history');
+ fs.symlinkSync(root,path.join(project,'alias.tex'));const aliases=await store.capture();assert.ok(!aliases.files['alias.tex']);checks.push('Symbolic links are excluded');
+ const sibling=new History({...m,root:path.join(project,'other.tex'),session:path.join(core.HOME,'projects/other')});assert.equal((await sibling.list()).length,0);checks.push('Different main documents have isolated histories');
+ const corrupt=path.join(session,'history/objects',first.files['refs.bib']);fs.writeFileSync(corrupt,'broken');await assert.rejects(store.content(first.id,'refs.bib'),/damaged/);checks.push('Damaged snapshot objects are detected');
+ core.atomic(path.join(core.HOME,'recents.json'),[{root,project,input:root,mode:'isolated',opened:'unchanged'},{root:root+'2',project}]);
+ const source=fs.readFileSync(root),recents=fs.readFileSync(path.join(core.HOME,'recents.json'));
+ check('Legacy recents default to the folder name',()=>assert.equal(core.recentProjects()[0].name,'History Unit'));
+ core.renameRecent(root,'  Renamed 中文 / displayed only  ');
+ check('Rename changes only its selected display name',()=>{assert.equal(core.recentProjects()[0].name,'Renamed 中文 / displayed only');assert.equal(core.recentProjects()[1].name,'History Unit');assert.deepEqual(fs.readFileSync(root),source);assert.deepEqual(fs.readFileSync(path.join(core.HOME,'recents.json')),recents);});
+ assert.throws(()=>core.renameRecent(root,'\ninvalid\nname'),/one line/);assert.throws(()=>core.renameRecent(root,'a'.repeat(121)),/120/);assert.throws(()=>core.renameRecent('/not-listed','Name'),/no longer/);checks.push('Invalid rename requests leave state untouched');
+ core.removeRecent(root);core.atomic(path.join(core.HOME,'recents.json'),[{root,project,input:root}]);assert.equal(core.recentProjects()[0].name,'Renamed 中文 / displayed only');checks.push('Aliases survive removal and re-adding recents');
+ put('main.tex','\\documentclass{article}\n\\begin{document}Test\\end{document}\n');
+ core.setup(core.inspect(root),root,'isolated',path.resolve(__dirname,'../LaTeX Desk.app/Contents/Resources'));
+ assert.equal(core.recentProjects()[0].name,'Renamed 中文 / displayed only');checks.push('Reopening the project retains its alias');
+ core.renameRecent(root,'');assert.equal(core.recentProjects()[0].name,'History Unit');checks.push('Use Folder Name resets only the alias');
+ fs.writeFileSync(path.join(__dirname,'history-report.json'),JSON.stringify({passed:checks.length,checks},null,2));console.log(checks.length+' history and rename checks passed.');
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

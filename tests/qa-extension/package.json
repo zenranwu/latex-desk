@@ -1,0 +1,1 @@
+{"name":"latex-desk-qa","displayName":"LaTeX Desk Test Probe","publisher":"latex-desk-tests","version":"0.0.1","engines":{"vscode":"^1.114.0"},"main":"index.cjs","activationEvents":["onStartupFinished"],"extensionDependencies":["latex-desk.latex-desk"],"capabilities":{"untrustedWorkspaces":{"supported":false}}}

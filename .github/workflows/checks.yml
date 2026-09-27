@@ -1,0 +1,29 @@
+name: Source checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  source-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check syntax
+        run: |
+          for file in runtime/*.cjs extension/*.cjs tests/*.cjs tests/qa-extension/*.cjs; do
+            node --check "$file"
+          done
+          bash -n build.sh package-dmg.sh
+      - name: Check history comparison direction
+        run: node tests/history-direction.cjs
+      - name: Check word positioning
+        run: node tests/word-sync.cjs
+      - name: Check external PDF refresh
+        run: node tests/pdf-refresh.cjs
