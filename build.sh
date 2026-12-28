@@ -9,7 +9,7 @@ workshop="${LATEX_DESK_WORKSHOP:-$HOME/.vscode/extensions/james-yu.latex-worksho
 [[ -f "$workshop/package.json" ]] || { echo 'LaTeX Workshop 10.19.0 is required to build this package.' >&2; exit 1; }
 [[ "$(/usr/bin/plutil -extract version raw -o - "$workshop/package.json")" == "10.19.0" ]] || { echo 'The bundled LaTeX Workshop version must be 10.19.0.' >&2; exit 1; }
 mkdir -p "$app/Contents/MacOS" "$resources/runtime" "$resources/extensions/latex-desk-0.1.0" build
-native/swiftc.sh -O -module-cache-path "$CLANG_MODULE_CACHE_PATH" -target arm64-apple-macos12.0 native/VSCodeInstallation.swift native/LaTeXDesk.swift native/Codex*.swift native/ProjectBrowser.swift native/Writing*.swift native/DeskHistory.swift native/Manuscript*.swift -o build/LaTeXDesk-arm64
+native/swiftc.sh -O -module-cache-path "$CLANG_MODULE_CACHE_PATH" -target arm64-apple-macos12.0 native/VSCodeInstallation.swift native/LaTeXDesk.swift native/Codex*.swift -import-objc-header native/Archive.h -larchive native/Project*.swift native/Writing*.swift native/DeskHistory.swift native/Manuscript*.swift -o build/LaTeXDesk-arm64
 cp build/LaTeXDesk-arm64 "$app/Contents/MacOS/LaTeXDesk.new"
 mv -f "$app/Contents/MacOS/LaTeXDesk.new" "$app/Contents/MacOS/LaTeXDesk"
 [[ "$(lipo -archs "$app/Contents/MacOS/LaTeXDesk")" == "arm64" ]] || { echo 'The launcher must be arm64 only.' >&2; exit 1; }
@@ -25,6 +25,10 @@ build/make-icon build/AppIcon.iconset
 iconutil -c icns -o build/AppIcon.icns build/AppIcon.iconset
 cp build/AppIcon.icns "$resources/AppIcon.icns"
 cp docs/USER_GUIDE.html "$resources/USER_GUIDE.html"
+mkdir -p "$resources/images"
+for picture in icon library project-chat quick-edit selection-review history; do
+  cp "docs/images/$picture.png" "$resources/images/"
+done
 cp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
 cp LICENSE "$resources/LICENSE"
 date -u +%Y%m%dT%H%M%SZ > "$resources/build-id"

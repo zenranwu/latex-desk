@@ -1,0 +1,204 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const cp = require('node:child_process');
+
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-library-storage-')));
+const home = process.env.LATEX_DESK_HOME = path.join(temp, 'Metadata');
+process.env.HOME = temp;
+const core = require('../runtime/core.cjs');
+const {History} = require('../runtime/history.cjs');
+const cli = require.resolve('../runtime/cli.cjs');
+const run = (...args) => {
+  const child = cp.spawnSync(process.execPath, [cli, ...args], {encoding:'utf8'});
+  const result = JSON.parse(child.stdout);
+  if (!result.ok) throw Error(result.error);
+  assert.equal(child.status, 0);
+  return result.result;
+};
+const put = (file, value = '\\documentclass{article}\n') => {
+  fs.mkdirSync(path.dirname(file), {recursive:true});
+  fs.writeFileSync(file, value);
+  return file;
+};
+const row = (rows, root) => rows.find(item => item.root === root);
+const recents = path.join(home, 'recents.json');
+const saved = () => JSON.parse(core.read(recents));
+const session = root => path.join(home, 'projects', core.hash(root));
+const manifest = root => path.join(session(root), 'project.json');
+const grant = root => path.join(session(root), 'mcp-access');
+const index = dir => run('library-index', dir);
+const move = (before, after) => {
+  fs.mkdirSync(path.dirname(after), {recursive:true});
+  fs.renameSync(before, after);
+};
+
+async function test() {
+  const base = path.join(temp, 'Research Library');
+  const group = path.join(base, 'Research');
+  const paper = path.join(group, 'Article A');
+  const file = dir => path.join(dir, 'main.tex');
+  const external = put(path.join(base + ' outside', 'main.tex'));
+  const opened = '2026-06-01T10:00:00.000Z';
+  core.atomic(recents, [{root:external, opened, custom:'keep'}]);
+  fs.mkdirSync(base);
+  assert.deepEqual(index(base).map(item => item.inLibrary), [false]);
+  assert.throws(() => index('/'), /dedicated/);
+  assert.throws(() => index(temp), /dedicated/);
+  assert.throws(() => index(home), /dedicated/);
+  assert.throws(() => index('relative'), /absolute/);
+
+  const main = put(file(paper)), other = put(path.join(paper, 'another.tex'));
+  const nested = put(path.join(paper, 'Subpaper', 'main.tex'));
+  const b = put(path.join(group, 'Article B', 'main.tex'));
+  const chapter = put(path.join(paper, 'chapters', 'body.tex'), '% \\documentclass{article}\nJust a section.');
+  const hidden = put(path.join(base, '.Trash', 'unrelated', 'main.tex'));
+  put(path.join(base, 'output', 'main.tex'));
+  put(path.join(base, '.hidden', 'main.tex'));
+  fs.symlinkSync(external, path.join(base, 'link.tex'));
+  fs.symlinkSync(path.dirname(external), path.join(base, 'link'));
+  assert.throws(() => index(path.join(base, 'link')), /link/);
+  // An explicitly registered workspace can span nested source directories.
+  const registered = put(path.join(base, 'Overleaf', 'src', 'main.tex'));
+  const previous = {root:registered, project:path.join(base, 'Overleaf'), input:path.join(base, 'Overleaf'), opened};
+  core.recordOpened(previous);
+  const stamp = new Date('2026-02-28T11:00:00.000Z');
+  fs.utimesSync(main, stamp, stamp);
+  let rows = index(base);
+  assert.equal(rows.length, 6);
+  assert.equal(row(rows, registered).project, previous.project);
+  assert.equal(row(rows, registered).input, previous.input);
+  assert.equal(row(rows, main).project, paper);
+  assert.equal(row(rows, main).input, main);
+  assert.equal(row(rows, main).opened, '');
+  assert.equal(row(rows, main).modified, stamp.toISOString());
+  assert.equal(row(rows, nested).project, path.dirname(nested));
+  assert.equal(row(rows, other).project, paper);
+  assert.equal(row(rows, b).project, path.dirname(b));
+  assert.equal(row(rows, external).inLibrary, false);
+  assert.ok(!row(rows, hidden) && !row(rows, chapter));
+  assert.ok(rows.filter(item => item.inLibrary).every(item => item.root.startsWith(base + '/') && !item.trashed));
+  assert.deepEqual(index(base), rows);
+  assert.equal(fs.existsSync(path.join(home, 'projects')), false);
+
+  const originalId = row(rows, main).stableId;
+  // Reopening existing folder-based and file-based entries must retain the
+  // exact main document, even if two have the same project or basename.
+  function reopen(root, input) {
+    const info = run('inspect', input);
+    assert.ok(info.candidates.includes(root));
+    core.recordOpened({root, input:info.input, project:info.project});
+  }
+  reopen(main, paper);
+  reopen(other, paper);
+  reopen(external, external);
+  rows = index(base);
+  assert.equal(rows.length, 6);
+  assert.equal(row(rows, main).stableId, originalId);
+  assert.notEqual(row(rows, other).stableId, originalId);
+  for (const root of [main, other, external]) {
+    const recent = row(run('recents'), root);
+    assert.ok(recent.opened && run('inspect', recent.input).candidates.includes(recent.root));
+    assert.equal(row(rows, root).inLibrary, root !== external);
+    assert.equal(row(rows, root).project, root === external ? path.dirname(root) : paper);
+  }
+  run('group-project', external, 'Drafts', 'one');
+  assert.throws(() => run('group-project', external, 'Wrong', 'folder', base), /no longer/);
+  assert.throws(() => run('favorite-project', external, '1', base), /no longer/);
+  run('favorite-project', main, '1', base);
+  run('group-project', main, 'Drafts', 'folder', base);
+  assert.equal(row(index(base), other).group, 'Drafts');
+  assert.equal(row(index(base), nested).group, '');
+  run('group-project', other, '', 'one', base);
+  assert.equal(row(index(base), other).group, '');
+  run('rename-recent', main, 'A manuscript');
+  run('forget-recent', main);
+  run('forget-recent', external);
+  rows = index(base);
+  assert.equal(row(rows, external).opened, '');
+  assert.ok(!row(rows, main).opened && row(rows, main).inLibrary && row(rows, main).favorite);
+  assert.equal(row(rows, main).group, 'Drafts');
+  assert.equal(row(rows, main).name, 'A manuscript');
+  assert.ok(fs.existsSync(external) && fs.existsSync(main));
+  fs.unlinkSync(b);
+  assert.equal(row(index(base), b).inLibrary, false);
+  assert.throws(() => run('favorite-project', b, '1', base), /no longer/);
+  fs.symlinkSync(external, b);
+  assert.throws(() => run('group-project', b, 'Wrong', 'one', base), /no longer/);
+  fs.unlinkSync(b);
+  put(b);
+  assert.equal(row(index(base), b).inLibrary, true);
+  run('group-project', b, 'Drafts', 'one', base);
+
+  const old = {root:main, project:paper, session:session(main), approved:true, stableId:originalId};
+  core.atomic(manifest(main), old);
+  put(grant(main), main);
+  const revision = await new History(old).capture('Before trash');
+  const trashed = path.join(base, '.Trash', 'cdd8ee3f-217b-4cec-978a-a96419564456', 'Article A');
+  move(paper, trashed);
+  run('relocate-project', main, paper, trashed, '1', 'trash');
+  rows = index(base);
+  const trashRows = rows.filter(item => item.trashed);
+  assert.equal(trashRows.length, 3);
+  assert.ok(trashRows.every(item => item.trashOrigin === paper && item.inLibrary));
+  assert.equal(row(rows, file(trashed)).stableId, originalId);
+  assert.equal(row(rows, file(trashed)).favorite, true);
+  assert.equal(core.read(grant(file(trashed))), file(trashed));
+  assert.throws(() => run('group-project', file(trashed), 'Wrong', 'folder', base), /no longer/);
+  assert.throws(() => run('favorite-project', file(trashed), '0', base), /no longer/);
+  run('rename-group', 'Drafts', 'Revised', base);
+  rows = index(base);
+  assert.equal(row(rows, b).group, 'Revised');
+  assert.equal(row(rows, external).group, 'Drafts');
+  assert.equal(row(rows, file(trashed)).group, 'Drafts');
+  assert.throws(() => run('rename-group', 'Drafts', '', base), /no longer/);
+
+  const destination = path.join(temp, '搬移后的库');
+  const newTrash = path.join(destination, path.relative(base, trashed));
+  const externalBefore = row(saved(), external);
+  move(base, destination);
+  // Roll back all records, including Trash, on a target-history conflict.
+  const conflict = put(path.join(session(file(newTrash)), 'history', 'independent'), 'keep');
+  const prior = fs.readFileSync(recents);
+  assert.throws(() => run('relocate-library', base, destination, '1'), /separate/);
+  assert.deepEqual(fs.readFileSync(recents), prior);
+  assert.equal(core.read(conflict), 'keep');
+  fs.rmSync(session(file(newTrash)), {recursive:true});
+  run('relocate-library', base, destination, '1');
+  assert.deepEqual(row(saved(), external), externalBefore);
+  rows = index(destination);
+  assert.equal(rows.length, 6);
+  const origin = path.join(destination, path.relative(base, paper));
+  assert.equal(row(rows, file(newTrash)).trashOrigin, origin);
+  assert.equal(row(rows, file(newTrash)).stableId, originalId);
+  assert.equal(core.read(grant(file(newTrash))), file(newTrash));
+  assert.equal(row(rows, path.join(destination, path.relative(base, b))).inLibrary, true);
+  assert.equal(row(rows, external).inLibrary, false);
+  assert.equal(run('trust-status', file(newTrash)), false);
+
+  // An occupied original location requires a new name. Restoration can start
+  // from a nested manuscript, but the entire retired folder travels together.
+  put(file(origin), 'Existing files must stay.');
+  const restored = path.join(destination, 'Recovered', 'Article A 2');
+  move(newTrash, restored);
+  run('relocate-project', path.join(newTrash, 'Subpaper/main.tex'), newTrash, restored, '1', 'restore');
+  rows = index(destination);
+  assert.equal(row(rows, file(restored)).stableId, originalId);
+  assert.equal(row(rows, file(restored)).name, 'A manuscript');
+  assert.ok(rows.filter(item => item.root.startsWith(restored + '/')).every(item =>
+    item.inLibrary && !item.trashed && !Object.hasOwn(item, 'trashOrigin')));
+  assert.equal(core.read(file(origin)), 'Existing files must stay.');
+  assert.equal(core.read(grant(file(restored))), file(restored));
+  const restoredHistory = new History(JSON.parse(core.read(manifest(file(restored)))));
+  assert.equal(await restoredHistory.content(revision.id, 'main.tex'), core.read(file(restored)));
+
+  const empty = path.join(temp, 'Empty'), movedEmpty = path.join(temp, 'Moved empty');
+  fs.mkdirSync(empty);
+  move(empty, movedEmpty);
+  run('relocate-library', empty, movedEmpty, '1');
+  assert.ok(index(movedEmpty).every(item => !item.inLibrary));
+  console.log('Physical library, recents, Trash, whole-library relocation, history, permissions and restore passed.');
+}
+test().finally(() => fs.rmSync(temp, {recursive:true, force:true}));

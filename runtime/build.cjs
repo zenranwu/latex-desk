@@ -8,7 +8,13 @@ function replace(s,m,out){
  return s.replace(/\$\{env:([^}]+)\}/g,(_,key)=>process.env[key]||'');
 }
 function rcFiles(m){
- return [...new Set([...m.configs.filter(p=>/(?:\.latexmkrc|latexmkrc)$/.test(p)),...['.latexmkrc','latexmkrc'].map(n=>path.join(path.dirname(m.root),n)).filter(fs.existsSync)])];
+ // Trust covers all candidate roots. Only the selected manuscript's settings
+ // describe its output folder and job name.
+ const dir=path.dirname(m.root),home=require('node:os').homedir();
+ const dirs=new Set([m.project,dir,home,path.join(home,'.config','latexmk')]);
+ const local=['.latexmkrc','latexmkrc'];
+ return [...new Set([...m.configs.filter(p=>local.includes(path.basename(p))&&dirs.has(path.dirname(p))),
+   ...local.map(n=>path.join(dir,n)).filter(fs.existsSync)])];
 }
 function privateWork(m){
  const work=path.join(m.cache,'work');fs.mkdirSync(work,{recursive:true});
@@ -18,7 +24,7 @@ function privateWork(m){
  fs.mkdirSync(parent,{recursive:true,mode:0o700});
  const st=fs.lstatSync(parent);
  if(!st.isDirectory()||st.uid!==process.getuid()||(st.mode&0o077))throw Error('Unsafe build cache alias directory: '+parent);
- const alias=path.join(parent,hash(m.session));
+ const alias=path.join(parent,hash(m.session)+(m.chatWork?'-chat':''));
  if(!fs.existsSync(alias)){
   try{fs.lstatSync(alias);throw Error('Broken build cache alias: '+alias);}catch(e){if(e.code!=='ENOENT')throw e;}
   fs.symlinkSync(work,alias);
@@ -31,7 +37,7 @@ function plan(m){
  const safeJob=/^[a-zA-Z0-9_-]+$/.test(base)?base:'desk-'+m.id;
  const engine=read(m.root).match(/^\s*%\s*!\s*TeX\s+(?:TS-)?program\s*=\s*(\S+)/im)?.[1]?.toLowerCase();
  const flags={pdflatex:'-pdf',xelatex:'-xelatex',lualatex:'-lualatex',latexmk:null};
- const rc=rcFiles(m),texts=rc.map(read).join('\n');
+ const rc=m.chatWork ? [] : rcFiles(m),texts=rc.map(read).join('\n');
  let out=replace(String(m.settings['latex-workshop.latex.outDir']||'%DIR%'),m,dir);
  if(out===dir) {
    const d=[...texts.matchAll(/\$out_dir\s*=\s*(['"])(.*?)\1/g)].pop();
@@ -106,7 +112,18 @@ function publishAuxiliary(m,aux,job) {
   }
   atomic(path.join(m.session,'exported-aux.json'),names);
 }
-async function build(manifestFile,output=()=>{},abortSignal){
+// Chat can request a build, never a command, recipe or user-supplied flags.
+// Keep normal builds and their trusted project settings unchanged.
+function chatPlan(m) {
+ const planForChat = plan({...m, chatWork:true, mode:'isolated', configs:[], settings:{},
+   cache:path.join(m.cache,'project-chat')});
+ const step=planForChat.steps[0];
+ step.args.unshift('-norc','-g','-no-shell-escape');
+ step.env={...step.env,shell_escape:'f',openout_any:'p',openin_any:'p'};
+ step.args[step.args.length-1]='./'+path.basename(m.root);
+ return planForChat;
+}
+async function build(manifestFile,output=()=>{},abortSignal,options={}){
  const m=JSON.parse(read(manifestFile)),lock=path.join(m.session,'build.lock');
  fs.mkdirSync(m.session,{recursive:true});
  try {fs.writeFileSync(lock,String(process.pid),{flag:'wx'});} catch(e){
@@ -128,7 +145,13 @@ async function build(manifestFile,output=()=>{},abortSignal){
      if(existed)copyAtomic(target,saved);
      savedPreview.push({target,existed,saved});
    }
-   const p=plan(m);
+   const p=options.assistant ? chatPlan(m) : plan(m);
+   // A successful exit alone is not proof of fresh output. Only discard
+   // scratch products of a previous chat build, never the published PDF.
+   if(options.assistant) {
+     fs.rmSync(p.pdf,{force:true});
+     fs.rmSync(p.pdf.slice(0,-4)+'.synctex.gz',{force:true});
+   }
    fs.mkdirSync(p.aux,{recursive:true});fs.mkdirSync(path.dirname(m.preview),{recursive:true});
    // \include writes nested .aux files; pre-create only safe relative directories found in the source tree.
    const {walk}=require('./core.cjs');
@@ -174,7 +197,7 @@ async function build(manifestFile,output=()=>{},abortSignal){
  atomic(path.join(m.session,'status.json'),result);
  return result;
 }
-module.exports={plan,build,parseErrors,normalizedSync,replace};
+module.exports={plan,chatPlan,build,parseErrors,normalizedSync,replace};
 if(require.main===module){
  const abort=new AbortController();process.on('SIGTERM',()=>abort.abort());process.on('SIGINT',()=>abort.abort());
  build(process.argv[2],s=>process.stdout.write(s),abort.signal).then(r=>{process.exitCode=r.state==='success'?0:1;}).catch(e=>{console.error(e.message);process.exitCode=1;});

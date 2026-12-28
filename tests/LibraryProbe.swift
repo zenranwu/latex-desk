@@ -1,0 +1,454 @@
+import Cocoa
+
+// Exercise active-window mouse handling without taking focus from other apps.
+private final class ProbeApp: NSApplication {
+    override var isActive: Bool { true }
+}
+
+@main enum LibraryProbe {
+    static func check(_ ok: Bool, _ step: String) {
+        if !ok {
+            fputs("Library probe: \(step)\n", stderr)
+            exit(1)
+        }
+    }
+    static func wait(_ step: String, _ done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(25)
+        while !done() {
+            check(Date() < deadline, "Timeout: " + step)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+        }
+    }
+    static func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+
+    static func main() throws {
+        let root = CommandLine.arguments[1]
+        let env = ProcessInfo.processInfo.environment
+        check(
+            root.hasPrefix("/private/tmp/latex-desk-library.") && env["HOME"] == root
+                && env["CFFIXED_USER_HOME"] == root && env["LATEX_DESK_HOME"] == root + "/desk"
+                && env["DESK_PROBE_RESOURCES"] == root + "/resources", "Use tests/library-window.sh")
+        let library = root + "/LaTeX Projects"
+        let main = library + "/Transport/main.tex"
+        let supplement = library + "/Transport/supplement.tex"
+        let optics = library + "/Optics/main.tex"
+        let target = library + "/2026/Papers"
+        let moved = target + "/Transport"
+        let movedMain = moved + "/main.tex"
+        let movedSupplement = moved + "/supplement.tex"
+        let nextLibrary = root + "/New Library"
+        let finalMain = nextLibrary + "/2026/Papers/Transport/main.tex"
+        let finalSupplement = nextLibrary + "/2026/Papers/Transport/supplement.tex"
+        let restoredOptics = nextLibrary + "/Optics/main.tex"
+        let external = root + "/External/main.tex"
+        let fm = FileManager.default
+        let externalData = try Data(contentsOf: URL(fileURLWithPath: external))
+        try fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: nextLibrary, withIntermediateDirectories: true)
+
+        let app = ProbeApp.shared
+        app.setActivationPolicy(.prohibited)
+        UserDefaults.standard.set(library, forKey: "LaTeXDesk.LibraryRoot")
+        let desk = DeskApp()
+        app.delegate = desk
+        desk.createMenu()
+        desk.createWindow()
+        let browser = desk.window as! ProjectBrowser
+
+        if fm.fileExists(atPath: desk.resources + "/AppIcon.icns") {
+            let mark = views(browser.contentView!).first { $0.identifier?.rawValue == "libraryBrand" } as? NSImageView
+            let bundled = NSImage(data: try Data(contentsOf: URL(fileURLWithPath: desk.resources + "/AppIcon.icns")))
+            check(mark?.image != nil && mark?.image?.tiffRepresentation == bundled?.tiffRepresentation, "Bundled TeX icon")
+        }
+        let defaults = UserDefaults.standard
+        defaults.set(root + "/Offline", forKey: "LaTeXDesk.LibraryRoot")
+        desk.refreshRecents()
+        desk.reloadProjects(refreshNav: false)
+        check(!browser.emptyAction.isHidden && browser.emptyAction.title == "Reconnect Library…", "Missing library")
+        try fm.createDirectory(atPath: root + "/Offline", withIntermediateDirectories: true)
+        desk.reconnectLibrary()
+        wait("reconnected") { browser.libraryIssue == nil && browser.emptyAction.title == "Open Recent…" }
+        defaults.set(library, forKey: "LaTeXDesk.LibraryRoot")
+        print("Bundled brand and library reconnect passed")
+        // Only approve the exact, generated fixture currently being opened.
+        var requested = ""
+        let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
+            guard let content = NSApp.modalWindow?.contentView else { return }
+            let labels = views(content).compactMap { ($0 as? NSTextField)?.stringValue }
+            check(
+                [main, supplement, movedMain, finalMain, external, optics, restoredOptics].contains(requested)
+                    && labels.contains("Trust this project?") && labels.contains { $0.hasPrefix(requested + "\n") },
+                "Unexpected modal \(labels)")
+            NSApp.stopModal(withCode: .alertFirstButtonReturn)
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        defer { timer.invalidate() }
+
+        func roots() -> [String] {
+            browser.indices.compactMap { desk.recents.indices.contains($0) ? desk.recents[$0]["root"] as? String : nil }
+        }
+        func expect(_ label: String, _ expected: [String]) {
+            wait(label) {
+                !desk.busy && desk.table.numberOfRows == expected.count && Set(roots()) == Set(expected)
+            }
+        }
+        func filter(_ section: LibrarySection = .all, tag: String? = nil, folder: String? = nil, query: String = "") {
+            browser.section = section
+            browser.group = tag
+            browser.folder = folder.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            browser.search.stringValue = query
+            desk.reloadProjects()
+        }
+        func item(_ path: String) -> NSMenuItem {
+            let item = NSMenuItem()
+            item.representedObject = path
+            return item
+        }
+        func indexed(_ path: String) -> Payload? {
+            desk.recents.first(where: { $0["root"] as? String == path })
+        }
+        func event(_ type: NSEvent.EventType, in table: NSTableView, row: Int = 0) -> NSEvent {
+            table.window?.contentView?.layoutSubtreeIfNeeded()
+            table.scrollRowToVisible(row)
+            let rect = table.rect(ofRow: row)
+            let point = table.convert(NSPoint(x: rect.minX + 72, y: rect.midY), to: nil)
+            return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: table.window!.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+        }
+        func recentExternal() -> (NSWindow, NSTableView) {
+            desk.showRecents()
+            wait("recent documents") { browser.attachedSheet != nil }
+            let recent = browser.attachedSheet!
+            let controls = views(recent.contentView!)
+            let search = controls.compactMap { $0 as? NSSearchField }.first!
+            let list = controls.compactMap { $0 as? NSTableView }.first!
+            wait("recent index") { list.numberOfRows >= 3 }
+            search.stringValue = external
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+            wait("external visible in Recent") { list.numberOfRows == 1 }
+            return (recent, list)
+        }
+        func open(_ path: String) -> Manuscript {
+            requested = path
+            browser.makeKeyAndOrderFront(nil)
+            filter(query: path)
+            expect("search " + path, [path])
+            if path == supplement {
+                // NSTableView consumes mouse-up synchronously during mouse-down.
+                browser.becomeKey()
+                let down = event(.leftMouseDown, in: desk.table)
+                app.postEvent(event(.leftMouseUp, in: desk.table), atStart: true)
+                browser.makeFirstResponder(desk.table)
+                browser.sendEvent(down)
+                let t = desk.table
+                let p = t.convert(down.locationInWindow, from: nil)
+                check(desk.busy || desk.documents[path] != nil,
+                    "Click at \(p) row \(t.row(at:p)) selected \(t.selectedRow) clicked \(t.clickedRow) key \(browser.isKeyWindow) active \(app.isActive) hit \(String(describing: browser.contentView?.hitTest(down.locationInWindow)))")
+            } else {
+                desk.openRow(0)
+            }
+            wait("open " + path) { !desk.busy && desk.documents[path]?.building == false }
+            requested = ""
+            let paper = desk.documents[path]!
+            check(paper.info.root == path && paper.state == "success", "Wrong master or build failed")
+            return paper
+        }
+        func confirm(_ step: String) {
+            wait(step + " confirmation") { browser.attachedSheet != nil }
+            browser.endSheet(browser.attachedSheet!, returnCode: .alertFirstButtonReturn)
+            wait(step + " dismissal") { browser.attachedSheet == nil }
+        }
+        desk.importArchives([URL(fileURLWithPath: root + "/Overleaf.zip")], into: desk.libraryRoot)
+        expect("batch import", [main, supplement, optics])
+        check(desk.documents.isEmpty, "Import should not open papers")
+        browser.contentView?.layoutSubtreeIfNeeded()
+        let row = roots().firstIndex(of: supplement)!
+        let cells = (0..<desk.table.numberOfColumns).compactMap {
+            desk.table.view(atColumn: $0, row: row, makeIfNecessary: true)
+        }
+        let star = cells.flatMap(views).compactMap { $0 as? NSButton }.first {
+            $0.action == #selector(DeskApp.toggleFavorite(_:))
+        }
+        check(star != nil, "Favorite button")
+        star?.performClick(nil)
+        wait("star") { !desk.busy && indexed(supplement)?["favorite"] as? Bool == true }
+        check(desk.documents.isEmpty, "Favorite button must not also open a paper")
+        filter(.favorites)
+        expect("favorite only", [supplement])
+
+        desk.assignGroup(item(supplement))
+        wait("tag sheet") { browser.attachedSheet != nil }
+        let sheet = browser.attachedSheet!
+        let controls = views(sheet.contentView!)
+        sheet.makeFirstResponder(nil)
+        controls.compactMap { $0 as? NSComboBox }.first!.stringValue = "Experiments"
+        controls.compactMap { $0 as? NSButton }.first { $0.title.hasPrefix("Apply to all") }!.state = .on
+        browser.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        wait("apply tag") {
+            !desk.busy && indexed(main)?["group"] as? String == "Experiments"
+                && indexed(supplement)?["group"] as? String == "Experiments"
+        }
+        filter(tag: "Experiments")
+        expect("folder tag", [main, supplement])
+        filter(tag: "Experiments", query: "supplement")
+        expect("search within tag", [supplement])
+        filter(tag: "")
+        expect("untagged", [optics])
+        filter(query: "Experiments")
+        expect("search by tag", [main, supplement])
+        for path in [supplement, main] {
+            let paper = open(path)
+            let name = (path as NSString).lastPathComponent
+            check(paper.current == name, "Wrong source")
+            let expected = "Transport " + (name as NSString).deletingPathExtension
+            check(paper.ui.pdfText(page: 1)?.text.contains(expected) == true, "Wrong PDF")
+        }
+        check(desk.documents.count == 2 && desk.documents[main]?.info.session != desk.documents[supplement]?.info.session,
+              "Independent manuscript sessions")
+        let activeMain = desk.documents[main]!
+        let activeSupplement = desk.documents[supplement]!
+        let mainView = activeMain.ui.window!, supplementView = activeSupplement.ui.window!
+        let originalOrder = [supplementView, mainView]
+        func homeButton(_ editor: NSWindow) -> NSButton {
+            let home = editor.titlebarAccessoryViewControllers.compactMap { $0.view as? NSButton }
+                .first { $0.identifier?.rawValue == "libraryHome" }
+            check(home != nil && home!.frame.width == 32, "Fixed Home button")
+            return home!
+        }
+        func capture(_ window: NSWindow, _ name: String) throws {
+            guard env["DESK_TAB_PREVIEW"] == "1" else { return }
+            let content = window.contentView!.superview!
+            content.layoutSubtreeIfNeeded()
+            let bounds = NSRect(x:0,y:content.isFlipped ? 0 : content.bounds.height - 170,
+                                width:content.bounds.width, height:170)
+            let rep = content.bitmapImageRepForCachingDisplay(in: bounds)!
+            content.cacheDisplay(in: bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath:"build/" + name + ".png"))
+        }
+        check(mainView.tabGroup?.windows == originalOrder && mainView.tabGroup?.selectedWindow === mainView,
+              "Only manuscripts in the native tab group")
+        check(mainView.frame == mainView.screen?.visibleFrame && !browser.isVisible, "Maximized editor")
+        check(mainView.tabGroup?.isTabBarVisible == true && mainView.tab.title.contains("main.tex") &&
+              supplementView.tab.title.contains("supplement.tex"), "Native tab labels")
+        let home = homeButton(mainView)
+        check(home.frame.width == homeButton(supplementView).frame.width, "Constant Home width")
+        try capture(mainView,"workspace-editor")
+        activeMain.ui.editor.setSelectedRange(NSRange(location: 3, length: 4))
+        activeMain.ui.onAssistant?()
+        let chat = activeMain.chat!
+        chat.view.setDraft("Keep this note in the main paper.")
+        home.performClick(nil)
+        wait("Home") { browser.isVisible && !browser.openPapers.isHidden }
+        check(browser.paperRoots == [supplement, main] && browser.openPapers.segmentCount == 2 &&
+              browser.openPapers.segmentDistribution == .fillEqually, "All open files accessible from Home")
+        check(!browser.titlebarAccessoryViewControllers.contains { $0.view.identifier?.rawValue == "libraryHome" },
+              "No redundant Home button")
+        try capture(browser,"workspace-home")
+        func choosePaper(_ index: Int) {
+            let picker = browser.openPapers
+            picker.selectedSegment = index
+            check(picker.selectedSegment == index, "Select a segment")
+            check(picker.sendAction(picker.action, to: picker.target), "Activate paper")
+            check(!browser.isVisible, "Hide library on paper selection")
+            check(mainView.tabGroup?.selectedWindow === originalOrder[index], "Selected the right tab")
+        }
+        choosePaper(0)
+        wait("Home to supplement") { !browser.isVisible && mainView.tabGroup?.selectedWindow === supplementView }
+        homeButton(supplementView).performClick(nil)
+        wait("Return home") { browser.isVisible }
+        choosePaper(1)
+        wait("Back to first editor") { !browser.isVisible && mainView.tabGroup?.selectedWindow === mainView }
+        check(activeMain.chat === chat && chat.visible &&
+            views(chat.view).compactMap { $0 as? NSTextView }.contains { $0.string == "Keep this note in the main paper." },
+              "Chat draft survives Home and a second editor")
+        activeMain.ui.onAssistant?()
+        desk.newWindowForTab(nil)
+        wait("plus opens Home") { browser.isVisible }
+        check(browser.search.stringValue == main, "Preserve Home search")
+        check(mainView.tabGroup?.windows == originalOrder && desk.documents.count == 2, "No extra Home tab")
+        desk.openRow(0)
+        wait("reopen existing tab") { !desk.busy && mainView.tabGroup?.selectedWindow === mainView }
+        check(activeMain.ui.editor.selectedRange() == NSRange(location: 3, length: 4), "Preserve selection across tabs")
+        check(desk.documents[main] === activeMain && mainView.tabGroup?.windows == originalOrder,
+              "A repeated click must reuse the editor and preserve tab order")
+        desk.showProjects()
+        wait("Home before moving") { browser.isVisible }
+        print("Native manuscript tabs, fixed Home button, open papers, preserved selection and draft passed.")
+        let stable = desk.documents[main]!.info.stableId
+        check(stable != nil, "Missing stable identity")
+        desk.documents[main]!.ui.onMCP?(true)
+        let plan = try ProjectRelocation(root: main, project: library + "/Transport",
+                                         destination: target, library: library, name: "Transport")
+        var selected: Payload?
+        desk.performMove(plan, keepAccess: true) { selected = $0 }
+        wait("move") { !desk.busy && selected != nil }
+        check(desk.documents.isEmpty && selected?["root"] as? String == movedMain, "Move closed both windows")
+        let note = DeskApp.locationNote(selected!)
+        check(note.contains(main) && note.contains(movedMain) && note.contains(stable!), "AI note")
+        filter(folder: target)
+        expect("folder filter", [movedMain, movedSupplement])
+        filter(.favorites)
+        expect("moved favorite", [movedSupplement])
+        let reopened = open(movedMain)
+        check(reopened.ui.mcpEnabled && reopened.info.previousRoots == [main] && reopened.info.stableId == stable,
+              "Moved project and grant")
+        let newFile = moved + "/new.tex"
+        try "New text".write(toFile: newFile, atomically: true, encoding: .utf8)
+        reopened.openProjectSource(newFile)
+        check(reopened.current == "new.tex", "Manual chapter selection")
+
+        // Open an actual external manuscript without adding it to the library.
+        requested = external
+        desk.openPath(external)
+        wait("external open") { !desk.busy && desk.documents[external]?.building == false }
+        requested = ""
+        let outsideWindow = desk.documents[external]!
+        check(outsideWindow.state == "success", "External build")
+        check(outsideWindow.ui.libraryActionTitle == "Add to Library…", "External tab library button")
+        outsideWindow.ui.showInLibrary(nil)
+        wait("editor library picker") { browser.attachedSheet?.title == "Library Folders" }
+        browser.endSheet(browser.attachedSheet!, returnCode: .cancel)
+        wait("picker cancellation") { browser.attachedSheet == nil }
+        check(fm.fileExists(atPath: external) && desk.documents[external] === outsideWindow, "Cancel leaves original open")
+        browser.makeKeyAndOrderFront(nil)
+        filter()
+        expect("external excluded", [movedMain, movedSupplement, optics])
+        let (recent, _) = recentExternal()
+        browser.endSheet(recent, returnCode: .cancel)
+        wait("recent dismissal") { browser.attachedSheet == nil }
+        print("Import, tags, favorites, external Recent, independent masters, moves and MCP grants passed.")
+
+        let opticsWindow = open(optics)
+        let opticsID = opticsWindow.info.stableId
+        opticsWindow.ui.onMCP?(true)
+        check(opticsWindow.ui.mcpEnabled, "Grant for the disposable optics fixture")
+        browser.makeKeyAndOrderFront(nil)
+        filter()
+        desk.trashProject(item(optics))
+        confirm("trash")
+        wait("trash index") { !desk.busy && desk.recents.contains { $0["trashed"] as? Bool == true } }
+        filter()
+        expect("trash hidden", [movedMain, movedSupplement])
+        filter(.trash)
+        wait("trash section") { roots().count == 1 && roots()[0].hasPrefix(library + "/.Trash/") }
+        let trashRoot = roots()[0]
+        check(!fm.fileExists(atPath: optics) && fm.fileExists(atPath: trashRoot) && desk.documents[optics] == nil,
+              "Physical trash move and close")
+
+        let whole = try ProjectRootMove(source: desk.libraryRoot, selection: URL(fileURLWithPath: nextLibrary))
+        desk.moveLibrary(whole, from: desk.libraryRoot)
+        let shiftedTrash = nextLibrary + trashRoot.dropFirst(library.count)
+        wait("library root migration") {
+            !desk.busy && desk.libraryRoot.path == nextLibrary && indexed(finalMain) != nil && indexed(shiftedTrash) != nil
+        }
+        check(desk.documents[movedMain] == nil && desk.documents[external] === outsideWindow,
+              "Only managed windows should close")
+        let after = try Data(contentsOf: URL(fileURLWithPath: external))
+        check(externalData == after && !fm.fileExists(atPath: library), "External source unchanged and old library gone")
+        filter(.trash)
+        expect("relocated trash", [shiftedTrash])
+        check(indexed(shiftedTrash)?["trashOrigin"] as? String == nextLibrary + "/Optics", "Rebased restore folder")
+        desk.restoreProject(item(shiftedTrash))
+        confirm("restore")
+        wait("restore index") { !desk.busy && indexed(restoredOptics) != nil && !fm.fileExists(atPath: shiftedTrash) }
+        filter()
+        expect("restored library", [finalMain, finalSupplement, restoredOptics])
+        filter(tag: "Experiments")
+        expect("retained tag", [finalMain, finalSupplement])
+        filter(.favorites)
+        expect("retained favorite", [finalSupplement])
+        let restored = open(restoredOptics)
+        check(restored.info.stableId == opticsID && !restored.ui.mcpEnabled, "Restore must keep MCP disabled")
+        let final = open(finalMain)
+        check(final.info.previousRoots == [main, movedMain] && final.info.stableId == stable && final.ui.mcpEnabled,
+              "Identity, location history and MCP after whole-library move")
+        print("Trash, whole-library migration, restore, external isolation, stable identity and reopening passed.")
+
+        browser.makeKeyAndOrderFront(nil)
+        filter()
+        expect("external still separate", [finalMain, finalSupplement, restoredOptics])
+        let added = nextLibrary + "/External/main.tex"
+        let (recentSheet, recentList) = recentExternal()
+        let menu = recentList.menu(for: event(.rightMouseDown, in: recentList))
+        guard let add = menu?.item(withTitle: "Add to Library"), let action = add.action else {
+            check(false, "Missing Add to Library in Recent menu")
+            return
+        }
+        check(app.sendAction(action, to: add.target, from: add), "Recent menu action")
+        wait("Add to Library sheet") { browser.attachedSheet != nil && browser.attachedSheet !== recentSheet }
+        let confirmation = views(browser.attachedSheet!.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
+        check(confirmation.contains("Add to Library?") && confirmation.contains { $0.contains(nextLibrary + "/External") },
+              "The move must be confirmed against the new library")
+        let edited = String(decoding: externalData, as: UTF8.self) + "% Pending edit\n"
+        outsideWindow.ui.editor.string = edited
+        check(outsideWindow.dirty && !fm.fileExists(atPath: added), "Nothing moves before confirmation")
+        confirm("Add to Library")
+        expect("external moved into library", [finalMain, finalSupplement, restoredOptics, added])
+        let saved = try String(contentsOfFile: added, encoding: .utf8)
+        check(saved == edited && desk.documents[external] == nil && !fm.fileExists(atPath: root + "/External"),
+              "Save and close the open external manuscript, and move the whole folder")
+        check(!fm.fileExists(atPath: library) && indexed(external) == nil
+            && indexed(added)?["stableId"] as? String == outsideWindow.info.stableId,
+              "No stale library or duplicate external path")
+        var recentRoots: [String]?
+        desk.call(["recents"]) { result in recentRoots = (result as? [Payload])?.compactMap { $0["root"] as? String } }
+        wait("updated Recent paths") { recentRoots != nil }
+        check(recentRoots!.filter { $0 == added }.count == 1 && !recentRoots!.contains(external)
+            && !recentRoots!.contains { $0.hasPrefix(library + "/") }, "Stale or duplicate Recent records")
+        print("Single-click opening and Recent → Add to Library with an unsaved manuscript passed.")
+        check(final.ui.libraryActionTitle == "Reveal in Library", "Library tab library button")
+        final.ui.window?.makeKeyAndOrderFront(nil)
+        filter(.favorites)
+        final.ui.showInLibrary(nil)
+        wait("Reveal in Library highlights the main file") {
+            browser.isVisible && browser.revealRoot == finalMain &&
+                desk.table.selectedRow >= 0 && roots()[desk.table.selectedRow] == finalMain
+        }
+        let finalFolder = (finalMain as NSString).deletingLastPathComponent
+        let copiedFolder = nextLibrary + "/Copy with edits"
+        let copiedMain = copiedFolder + "/main.tex", copiedSupplement = copiedFolder + "/supplement.tex"
+        let beforeCopy = final.ui.editor.string + "\n% Latest edit in open tab\n"
+        desk.copyProject(item(finalMain))
+        wait("copy destination") { browser.attachedSheet?.title == "Library Folders" }
+        let folderPicker = browser.attachedSheet!
+        let use = views(folderPicker.contentView!).compactMap { $0 as? NSButton }.first { $0.title == "Use This Folder" }!
+        use.performClick(nil)
+        wait("copy name") { browser.attachedSheet != nil && browser.attachedSheet !== folderPicker }
+        let copyDialog = browser.attachedSheet!
+        let copyName = views(copyDialog.contentView!).compactMap { $0 as? NSTextField }.first { $0.isEditable }!
+        copyDialog.makeFirstResponder(nil)
+        copyName.stringValue = "Copy with edits"
+        final.ui.editor.string = beforeCopy
+        confirm("copy")
+        wait("independent copy") { !desk.busy && indexed(copiedMain) != nil && indexed(copiedSupplement) != nil }
+        let copiedText = try String(contentsOfFile: copiedMain, encoding: .utf8)
+        check(copiedText == beforeCopy && desk.documents[finalMain] === final && final.ui.mcpEnabled, "Save originals and keep sharing")
+        check(indexed(copiedMain)?["stableId"] as? String != stable && indexed(copiedMain)?["opened"] as? String == "",
+              "Copy has independent identity")
+        check(fm.fileExists(atPath: copiedFolder + "/new.tex") && fm.fileExists(atPath: finalFolder + "/new.tex"), "Whole folder copied")
+        let beforeRename = indexed(copiedMain)?["stableId"] as? String
+        desk.renameProjectFolder(item(copiedMain))
+        wait("folder rename") { browser.attachedSheet != nil }
+        let renameDialog = browser.attachedSheet!
+        let renameName = views(renameDialog.contentView!).compactMap { $0 as? NSTextField }.first { $0.isEditable }!
+        renameDialog.makeFirstResponder(nil)
+        renameName.stringValue = "Physical name"
+        confirm("rename")
+        let renamedMain = nextLibrary + "/Physical name/main.tex"
+        wait("renamed project") { !desk.busy && indexed(renamedMain) != nil && indexed(copiedMain) == nil }
+        check(indexed(renamedMain)?["stableId"] as? String == beforeRename &&
+            fm.fileExists(atPath: finalMain) && !fm.fileExists(atPath: copiedMain), "Renamed folder keeps ID and original")
+        print("Editor library actions, physical folder rename and independent project copy passed.")
+        final.ui.window?.performClose(nil)
+        wait("Close active paper") { desk.documents[finalMain] == nil }
+        check(homeButton(restored.ui.window!).frame.width == 32, "Home stays small on last document")
+        restored.ui.window?.performClose(nil)
+        wait("Last close returns to library") { desk.documents.isEmpty && browser.isVisible && browser.openPapers.isHidden }
+        desk.quitting = true
+        for paper in Array(desk.documents.values) { paper.ui.window?.close() }
+        browser.close()
+        var drained = false
+        if DeskHistory.finishPending({ drained = true }) { wait("history") { drained } }
+    }
+}

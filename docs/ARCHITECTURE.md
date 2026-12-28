@@ -1,5 +1,52 @@
 # 维护设计
 
+## 0.6.0 项目助手和项目库
+
+- 每个编辑标签保留一个 `ManuscriptChat`。首次发送项目任务前确认目录、服务、协议和模型，偏好中按项目路径、卷和目录身份、服务与模型的摘要记录权限。每次继续、应用或回传工具结果前复核权限和设置。跨服务切换会清除会话。取消后丢弃延迟的回调。
+- `ManuscriptChatTurn` 用单一 JSON 约定驱动 Codex、Responses、Chat Completions 和 Messages。主文件前 60 行与相对路径作为起点，模型可请求 read、search、edit、build、pdf 或 done。最多 14 步、3 批写入和 4 次编译。上下文保留最近四轮的简短问答，输入按字节限制。模型无法指定终端命令。
+- `ManuscriptWorkspace` 对本地目录逐级打开，拒绝隐藏路径、链接、敏感内容等，仅读取支持的项目文本。写入只限已读取且版本一致的 .tex 和 .bib 精确片段。每批上限 40 处，每轮 12 个文件。预览和应用分别校验。写入前保存历史，按文件交换并核验，出错时尝试回滚。多文件操作不保证断电时整体原子性。撤销检查最新内容，并只恢复本轮触及的文件。
+- `runtime/build.cjs` 用独立工作目录和固定的 latexmk 参数编译，清理上一次的临时 PDF，禁用自定义配方、rc 和 shell escape。常规手工编译使用原有的信任流程。只对受信任项目启用编译，这些限制不构成通用 TeX 沙箱。`ManuscriptChatPDF` 校验成功状态、文件和当前任务，再提取文字并分类警告。失败后保留旧预览但不回传旧 PDF。
+- 自定义 API 可通过应用启动参数 `--configure-custom-api` 一次性配置。只接受管道送入的 JSON，字段为 address、format、model、apiKey。仅接受 HTTPS，保留默认服务，拒绝覆盖其他自定义设置和已有钥匙串条目。不要把密钥放入命令行或仓库。
+- 编辑标签支持直接入库和定位。移动与重命名沿用迁移流程。复制建立独立目录和稿件身份，不继承对话权限和 MCP 共享。移动、复制前核对项目清单并保存涉及的编辑器。
+
+## 0.5.4 原生历史与 AI 写作
+
+### 历史与比较
+
+`native/DeskHistory.swift` 在当前稿件标签内显示 **History**。进入前保存编辑，退出时恢复编辑器和焦点。**All history** 按本地日期列出版本，**Labels** 只列有标签的版本。标签单独存放，增删标签不改变快照。原生保存按项目串行入队，暂存本次写入的字节，避免后一次保存抢先覆盖。底层仍使用 `runtime/history.cjs` 的不可变对象和版本清单。
+
+- `runtime/history-timeline.cjs` 只合并同一天、连续修改同一文件且无标签的自动保存。相邻间隔最多 5 分钟，整组跨度最多 30 分钟。折叠时比较组前版本和组内最新版，展开后每条记录都能与前一版比较。分组只影响显示，手动保存、外部编辑、MCP 和 AI 修改各自保留。
+- **Changes** 默认显示相对前一版的改动，**Compare…** 可指定两个版本，按版本 ID 从早到晚比较。**Source** 可查看所选版本的全部源码文件。`runtime/history-inline.cjs` 先按行定位，再细分到词、LaTeX 命令和 Unicode 字符簇。计算超限时保留整段增删。标记位置使用 UTF-16，与 AppKit 的 `NSRange` 一致。
+- **Restore file…** 仅在所选版本包含当前编辑文件且未手动比较时提供。确认后只恢复这一个文件。还原使用历史对象校验后的纯文本，标绿和划线仅供显示。其他文件、标签和旧快照不变。
+
+### 写作助手
+
+**Manuscript → Edit Selection…** 在 PDF 一侧打开 `native/ManuscriptAssistant.swift`。打开面板时固定选区或插入点，可用定位按钮重新选择。点 **Generate** 才发起写作请求。除固定写作提示外，应用只附用户指令和选中文本，UTF-8 上限分别为 16,000 和 65,536 字节。无选区时可在光标处起草。应用不附带周边源码、项目路径、PDF 或历史。**Suggestion** 可编辑和复制，**Changes** 通过本地标准输入调用同一行内比较器。取消请求或关闭面板后丢弃迟到的响应。
+
+`native/WritingAISettings.swift` 管理 **Settings → AI Writing…** 和面板齿轮共用的设置。`native/CodexWriter.swift` 按用户选定的服务发送单次请求，失败时不切换服务。此功能独立于 **Connect Codex** 和稿件的 MCP 授权。
+
+| 服务 | 请求与凭据 |
+| --- | --- |
+| Codex（默认） | 检查 `codex login status`，仅接受 ChatGPT 登录。在空临时目录运行只读、临时的 `codex exec`，通过标准输入传入请求，跳过用户配置并请求关闭命令、MCP 和搜索工具，系统或组织级配置仍可能生效。使用 Codex 额度，不继承 API 密钥环境变量。 |
+| OpenAI API | 使用官方 Responses 端点，要求单独的 API 密钥，发送 `store: false` 并关闭工具调用。 |
+| DeepSeek | 直连 https://api.deepseek.com/chat/completions，模型默认为 deepseek-flash。使用该端点专用的 API 密钥。 |
+| Custom API | 支持 Chat Completions、Responses 和 Anthropic Messages。可填完整端点或以 `/v1` 结尾的基础地址。密钥可选，Messages 使用 `x-api-key` 和 `anthropic-version`，其余协议使用 Bearer。 |
+
+API 使用临时 URLSession，拒绝重定向。自定义地址要求 HTTPS，仅回环地址允许 HTTP，拒绝内嵌凭据、查询参数和片段。偏好设置只记录服务、模型、地址和协议。密钥保存在本机钥匙串，官方服务与自定义端点分开，自定义密钥按解析后的完整端点区分。外部服务的计费和数据处理取决于对应服务。
+
+### 确认写入
+
+`native/ManuscriptReview.swift` 共用恢复和 **Apply** 的写入逻辑。应用前核对当前文件、编辑器原文、输入法状态和磁盘保存基线，AI 写入还须匹配原选区或光标。冲突时保留现稿。通过检查后记录修改前的源码，按原有协调写入流程保存，更新原生撤销栈。用户可按 ⌘Z 撤销，按 ⌘S 编译。生成建议和查看差异本身不改稿。
+
+## 0.5.3 项目库、位置与自动保存
+
+- 启动器和写作窗口默认使用当前屏幕的 visibleFrame。ProjectTabs 仅将稿件放入原生 NSWindowTabGroup。Home 使用编辑器标题栏的固定宽度按钮。独立的 ProjectBrowser 按标签顺序列出仍然打开的稿件，切换时保留每个主稿独立的编辑、对话、编译和 MCP 会话。搬迁等待已经发出的索引任务和历史写入全部结束，直到元数据提交完毕才重新索引。主表由 library-index 从已选目录发现稿件，按真实主文件路径与 recents.json 里的用户元数据合并，过滤外部条目。Recent 单独查询打开日期，清除历史只清空 opened。分组和收藏只修改本库范围内的有效记录。
+- ProjectRootMove 对整库做同卷排他移动。应用先保护已选空目录，迁移本地元数据成功后才写入新的总目录偏好。遇到非空目标，在其下使用原库名。Trash 使用库内 .Trash 下的独立 UUID 子目录，恢复时解析原项目边界。移入时撤销 MCP 授权。
+- `native/ProjectArchive.swift` 调用系统 libarchive，验证 ZIP32、数量和大小。在所选目标内的临时目录中展开，拒绝特殊文件、链接及路径穿越，用独占重命名发布。文件列表支持实际文件复制，独立于 MCP 的静态源码范围。
+- `native/ProjectRelocation.swift` 在同卷检查源目录身份、权限与库内目标。保存并关闭相关窗口，等待写入历史，用独占重命名搬迁。随后 `runtime/relocate.cjs` 迁移库记录、编辑位置、历史和已选择延续的授权。新位置重审编译信任。普通写入错误逆序回滚。目录移动与应用数据更新跨两处，强制终止或断电无法保证自动恢复，旧缓存保存在应用数据目录的 .relocation-* 下。
+- MCP 的 projectId 随应用内 Move 保持，documentId 在重开后变化。旧路径只作定位提示，不能拿旧编号继续写入。通过 `latex-desk://location/<projectId>` 读取、订阅位置时仍核对窗口共享状态。更新通知只携带 URI。资源只在稿件仍打开且允许 MCP 时可读。参考 [MCP 资源订阅](https://modelcontextprotocol.io/specification/2025-06-18/server/resources)。
+- 原生自动保存由编辑事件延时 1 秒触发，输入法候选期间等待。写入前仍比较保存基线，冲突暂停且保留编辑器内容。切换和关闭时尝试同步保存。自动保存不触发编译。手动保存并编译、MCP 写入及编译队列沿用原有逻辑。
+
 ## 0.5.1 一键配置 Codex
 
 用户点击 **Connect Codex** 后，`native/CodexConnection.swift` 在后台检查应用是否位于临时挂载路径，启动随包提供的 stdio 命令并验证 initialize 和 tools/list。此步骤不读取任何稿件。启动应用和打开稿件不会自动注册服务器。
@@ -15,7 +62,7 @@ AppKit 启动器和写作窗口在同一个应用进程里。DeskApp 按主文�
 - `native/ProjectBrowser.swift` 提供筛选、按主文件路径恢复选择、项目别名和兼容模式入口。
 - `native/Writing*.swift` 负责排版、着色、查找、页码缩放和双向定位。PDF 页码从 1 开始，坐标转换为以左上为原点的 bp。位置和缩放按主文件保存。
 - `native/Manuscript*.swift` 管理保存、冲突检查、窗口标识和状态。保存使用 NSFileCoordinator，在写入前核对旧字节，原子替换。当前源文件的 MCP 修改放进原生撤销栈。非当前文件通过磁盘和历史快照更新。
-- `runtime/window.cjs` 运行原有编译事务、监控外部变化、转发 MCP。编译中再次保存会排队一次，失败保留旧预览。窗口退出时关闭管道并停止编译。
+- `runtime/window.cjs` 运行原有编译事务、监控外部变化、转发 MCP。编译中再次请求编译会排队一次，失败保留旧预览。窗口退出时关闭管道并停止编译。
 - `runtime/native-tools.cjs` 和 `native/DeskHistory.swift` 提供历史与 SyncTeX。完整历史和源码快照留在本机，不作为 MCP 工具返回。
 - 原生编辑与 MCP 的文件列表来自 `runtime/manuscript.cjs`。从主文件跟随字面量 input、include、subfile、bibliography 和 addbibresource，限制在当前项目内的普通 .tex、.bib 文件，跳过隐藏目录、输出目录和符号链接。单个文件最多 2 MB，图遍历最多 2,000 个文件、24 MB。此静态列表无法代替 TeX 的宏展开。历史快照仍按原有项目目录规则记录。
 

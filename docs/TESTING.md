@@ -8,6 +8,7 @@
 
 ```bash
 node tests/history-direction.cjs
+node tests/history-timeline.cjs
 node tests/word-sync.cjs
 node tests/pdf-refresh.cjs
 node tests/mcp.cjs
@@ -70,3 +71,79 @@ tests/connect-button.sh
 ```
 
 两项测试仅向独立临时的 HOME 和 CODEX_HOME 写入。第一项验证注册、重复检查、路径修复、冲突和超时。第二项操作真正的 AppKit 按钮并核对配置结果、停用项及其他用户设置。使用 macOS 的 iconutil 打包 16 到 1024 像素的图标，包含标准和 Retina 表示。仓库里的图标预览取自 `build/AppIcon.iconset/icon_256x256.png`。
+
+## 0.5.3 项目库与位置
+
+构建后在本机运行以下隔离测试。ZIP 测试构造临时源码包，搬迁测试只在各自的临时根目录内进行。
+
+```bash
+node tests/library.cjs
+node tests/library-storage.cjs
+tests/project-recents.sh
+tests/project-settings.sh --ui
+node tests/relocate.cjs
+tests/archive.sh
+tests/project-files.sh
+tests/project-folders.sh
+tests/relocation.sh
+tests/library-window.sh
+node tests/mcp-relocation.cjs
+tests/finder.sh
+tests/native-edit.sh
+tests/word-count.sh
+native/swiftc.sh -module-cache-path "$PWD/build/module-cache" -target arm64-apple-macos12.0 native/ManuscriptNavigator.swift tests/ManuscriptNavigatorProbe.swift -o build/outline-test
+build/outline-test
+```
+
+覆盖独立 Recent、库内标签、整库迁移与回滚、回收与恢复、同名和多主文件、收藏与分组、跨项目隔离、文件面板私有剪贴板、拒绝链接和覆盖、历史迁移与回退、订阅位置变化和旧窗口编号失效。Finder 测试拦截选择动作以验证目标路径，避免打开真实项目。原生编辑测试覆盖输入法、延后保存、撤销、外部冲突和手动编译。未模拟断电。
+
+## 0.5.4 原生历史与 AI 写作
+
+在 Apple Silicon Mac 上从仓库根目录运行。以下测试使用临时稿件、独立偏好设置或模拟服务，无需提供真实 API 密钥。最后一项需要 MacTeX。
+
+```bash
+node tests/history-timeline.cjs
+tests/history-view.sh
+tests/codex-writer.sh
+tests/ai-settings.sh
+tests/assistant.sh
+```
+
+- `history-timeline.cjs` 检查跨日、停顿、切换文件和标签对自动保存分组的影响。对调两个版本仍应得到相同的比较结果。用中英文、组合字符、表情和大段改写验证 UTF-16 标记能还原两端原文，并检查损坏的历史对象会被拒绝。
+- `history-view.sh` 在独立 AppKit 窗口调用真实历史命令，验证行内增删、上下一处改动、展开和折叠、标签筛选、任意两版比较、完整源码和退出后焦点恢复。检查恢复回调只收到当前文件的纯文本，删除文件和手动比较时隐藏恢复按钮。界面预览写入 `build/history-preview.png`。
+- `codex-writer.sh` 用模拟 CLI 和 URLProtocol 检查 ChatGPT 登录识别、临时工作目录和工具限制。核对 Responses、Chat Completions、Anthropic Messages 的请求体和认证头，覆盖非法地址、重定向、截断响应、超时与取消。
+- `ai-settings.sh` 先检查设置与实际客户端的接口，再以模拟钥匙串验证切换服务、模型与协议、密钥按端点隔离、取消和删除。检查偏好设置不含密钥，密码框不回填已存密钥。
+- `assistant.sh` 在原生窗口打开临时稿件，关闭 MCP，在内存中拦截模拟的自定义 API 请求，核对只传指令与选区，验证切换服务后必须再次确认，检查差异预览、**Apply** 保存、撤销和从历史恢复。原文或选区变化后，旧建议应无法写入。
+
+这些检查不验证真实账号的额度、远端模型可用性、服务商的存储策略或 macOS 钥匙串授权弹窗。
+
+## 0.6.0 项目对话与项目副本
+
+在 Apple Silicon Mac 上安装 MacTeX 后，用临时样稿和模拟服务检查以下路径。测试不应请求真实模型或读取个人稿件。
+
+```bash
+bash tests/writing-chat.sh
+bash tests/manuscript-workspace.sh
+bash tests/chat-project.sh
+bash tests/chat-project.sh --responses
+bash tests/chat-pdf.sh
+node tests/chat-build.cjs
+node tests/library-copy.cjs
+bash tests/library-window.sh
+bash tests/ai-settings.sh
+bash tests/codex-writer.sh
+```
+
+重点检查跨文件预览与整批确认、并发修改冲突、整轮撤销、撤销授权、取消后迟到的响应以及当前 PDF。失败后须保留上次成功预览，模型不得拿到旧 PDF 作为本次编译结果。测试也应覆盖修复失败稿件、停止和切换服务、多个主稿、编辑标签入库、重命名和创建独立副本。
+
+## 0.6.1 应用内使用手册
+
+运行 `bash tests/guide.sh` 验证本地手册，或运行 `bash tests/guide.sh "LaTeX Desk.app/Contents/Resources"` 验证随包手册及插图。该测试在独立临时用户目录内调用 Help 菜单与项目库问号，检查重复打开、章节导航、中文搜索、命中标注、图片放大、窄窗口与资源缺失时的文字说明。
+
+## 0.6.2 选区快捷操作
+
+运行 `bash tests/writing-chat.sh` 检查窄窗口、焦点、输入草稿和审核状态，选区工具条预览保存在 `build/quick-edit.png`。运行 `bash tests/assistant.sh` 检查先框选和先打开 AI 两种顺序。框选、取消和 Custom 均不应发请求。Polish、Shorten、Translate 每次只向模拟服务发一次请求，只包含指令和所选正文。对照改动后点 Apply，验证撤销和返回原对话。
+
+## 0.6.3 原生稿件标签与对话内审核
+
+用 `bash tests/library-window.sh` 核对原生标签组只包括稿件、标题栏的 Home 按钮宽度固定、项目库可以切回任一稿件、选区和未发出的输入保留。用 `bash tests/writing-chat.sh` 和 `bash tests/assistant.sh` 验证自定义指令、长建议、对话内编辑与比较、放弃、应用和撤销。Project 模式即使设为 Automatic，选区快捷操作也须先审核。

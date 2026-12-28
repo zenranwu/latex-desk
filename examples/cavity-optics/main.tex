@@ -1,0 +1,46 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath,graphicx}
+\usepackage{optics}
+
+\title{Tracking an optical resonance}
+\author{Iris Chen and Noah Ellis}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We measure the transmission of a Fabry--P\'erot cavity
+as we tune a laser across a single resonance. A small
+increase in mirror spacing shifts the peak to the red
+without changing its width.
+\end{abstract}
+
+\section{Cavity transmission}
+Near resonance, the transmitted power follows a
+Lorentzian profile~\cite{supplement}. For a detuning
+$\Delta$ and a linewidth $\kappa$, we obtain
+\begin{equation}
+  T(\Delta) = \frac{T_0}{1 + (2\Delta/\kappa)^2}.
+  \label{eq:transmission}
+\end{equation}
+
+\begin{figure}[ht]
+  \centering
+  \input{figures/response}
+  \caption{Transmission before and after tuning.}
+  \label{fig:response}
+\end{figure}
+
+\section{Frequency shift}
+Figure~\ref{fig:response} compares the reference trace
+with a second scan at a larger mirror separation.
+Fitting Eq.~\eqref{eq:transmission} to each peak gives a
+frequency shift of $-1.4\,\mathrm{MHz}$. The width of
+the resonance is unchanged within the resolution of
+the scan.
+
+\begin{thebibliography}{1}
+\bibitem{supplement}
+I. Chen and N. Ellis, \emph{Calibration and line shape}, accompanying note (2026).
+\end{thebibliography}
+\end{document}

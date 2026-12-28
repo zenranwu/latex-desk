@@ -8,7 +8,8 @@ const assert = require('node:assert/strict');
 const {once} = require('node:events');
 const {setTimeout:delay} = require('node:timers/promises');
 const base = fs.mkdtempSync('/private/tmp/desk-window-');
-process.env.LATEX_DESK_HOME = path.join(base,'state');
+Object.assign(process.env, {HOME: base, CFFIXED_USER_HOME: base, CODEX_HOME: path.join(base,'codex'),
+  LATEX_DESK_HOME: path.join(base,'state')});
 const {inspect,hash,atomic} = require('../runtime/core.cjs');
 const bundle = process.argv[2] || path.resolve(__dirname,'../LaTeX Desk.app');
 const app = path.join(bundle,'Contents/MacOS/LaTeXDesk');

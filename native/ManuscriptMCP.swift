@@ -50,7 +50,8 @@ extension Manuscript {
         switch name {
         case "list_documents":
             return [
-                "documentId": documentId, "title": info.name, "projectId": info.id, "root": info.root,
+                "documentId": documentId, "title": info.name, "projectId": info.stableId ?? info.id,
+                "root": info.root, "previousRoots": info.previousRoots ?? [],
                 "master": info.master, "files": allowed, "activeSource": current, "lastFocused": lastFocused,
                 "lastActive": app.documents.values.allSatisfy { $0.lastFocused <= lastFocused },
                 "focused": ui.window?.isKeyWindow ?? false, "selectionLength": selection.length,

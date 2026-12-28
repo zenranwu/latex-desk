@@ -1,0 +1,27 @@
+\ProvidesPackage{optics}
+\RequirePackage[paperwidth=475bp,paperheight=705bp,top=27bp,bottom=25bp,hmargin=38bp]{geometry}
+\RequirePackage[T1]{fontenc}
+\RequirePackage{newpxtext,newpxmath}
+\RequirePackage{microtype,tikz,titlesec}
+\RequirePackage[font=small,labelfont=bf]{caption}
+\RequirePackage[colorlinks,allcolors=jade]{hyperref}
+\definecolor{ink}{HTML}{18334A}
+\definecolor{jade}{HTML}{0A786D}
+\definecolor{slate}{HTML}{53697A}
+\definecolor{aqua}{HTML}{D4EBE8}
+\definecolor{plum}{HTML}{6758A7}
+\definecolor{gridline}{HTML}{DFE8EE}
+\setlength\parindent{0pt}
+\pagestyle{empty}
+\renewcommand\maketitle{%
+  {\sffamily\bfseries\footnotesize\color{jade} CAVITY OPTICS\hfill\color{slate} RESEARCH NOTE\quad 04}\par
+  \vspace{1pt}{\color{jade}\rule{\linewidth}{.95pt}}\par
+  \vspace{9pt}
+  {\color{ink}\fontsize{23}{27}\selectfont\bfseries \@title\par}
+  \vspace{4pt}{\color{slate}\sffamily\@author\par}
+  \vspace{13pt}}
+\renewenvironment{abstract}{\noindent\textbf{\color{jade}Abstract.}\enspace\ignorespaces}{\par}
+\titleformat{\section}{\large\bfseries\color{ink}}{\color{jade}\thesection}{.65em}{}
+\titlespacing*{\section}{0pt}{14pt}{5pt}
+\setlength{\intextsep}{5pt}
+\setlength{\abovecaptionskip}{5pt}

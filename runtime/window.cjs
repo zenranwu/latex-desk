@@ -77,7 +77,7 @@ function run(manifest) {
     server.on('error',e=>{ if (documentId === shared) { revoke(); send({type:'shareError',message:e.message}); } });
     server.listen(path.join(socketDir(),documentId+'.sock'));
   }
-  async function compile() {
+  async function compile(assistant) {
     if (controller) return;
     controller = new AbortController();
     let result;
@@ -90,7 +90,7 @@ function run(manifest) {
         const file=path.join(path.dirname(m.root),name);
         return fs.existsSync(file) && !m.configs.includes(file);
       })) throw Error('Compiler settings changed. Reopen this manuscript to review them.');
-      result = await build(manifest,undefined,controller.signal);
+      result = await build(manifest,undefined,controller.signal,{assistant});
       checkSources();
     } catch (e) {result={state:'failed',message:e.message,errors:[]};}
     controller=null;
@@ -122,7 +122,7 @@ function run(manifest) {
           pending.delete(command.key);
           break;
         }
-        case 'build': void compile(); break;
+        case 'build': void compile(command.assistant === true); break;
         case 'stop': controller?.abort(); break;
         case 'refresh': void watcher.check().catch(()=>{}); break;
         case 'files': track(false); break;

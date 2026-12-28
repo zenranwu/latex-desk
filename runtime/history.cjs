@@ -21,6 +21,8 @@ class History {
  constructor(manifest){
   this.project=path.resolve(manifest.project);this.dir=path.join(manifest.session,'history');
   this.root=manifest.root;this.queue=Promise.resolve();
+  this.stableId=manifest.stableId;
+  this.roots=new Set([this.root, ...(this.stableId ? manifest.previousRoots || [] : [])]);
  }
  run(fn){const job=this.queue.then(fn);this.queue=job.catch(()=>{});return job;}
  async scan(override){
@@ -69,7 +71,8 @@ class History {
  async read(id){
   if(!revisionPattern.test(id))throw Error('Unknown history version.');
   const revision=JSON.parse(await fsp.readFile(path.join(this.dir,'revisions',id+'.json'),'utf8'));
-  if(revision.schema!==1||revision.id!==id||revision.root!==this.root||!revision.files||Array.isArray(revision.files))throw Error('Invalid history version.');
+  if(revision.schema!==1||revision.id!==id||!this.roots.has(revision.root)||
+     (revision.stableId && revision.stableId!==this.stableId)||!revision.files||Array.isArray(revision.files))throw Error('Invalid history version.');
   for(const [file,hash] of Object.entries(revision.files))if(relativeSource(this.project,path.join(this.project,file))!==file||!/^[a-f0-9]{64}$/.test(hash))throw Error('Invalid history source entry.');
   return revision;
  }
@@ -91,7 +94,7 @@ class History {
   }
   // Monotonic IDs preserve event order even if the wall clock moves backwards.
   const stamp=Math.max(Date.now(),previous?Number(previous.id.slice(0,13))+1:0);
-  const revision={schema:1,id:stamp+'-'+crypto.randomBytes(8).toString('hex'),created:new Date().toISOString(),root:this.root,reason,files,changed};
+  const revision={schema:1,id:stamp+'-'+crypto.randomBytes(8).toString('hex'),created:new Date().toISOString(),root:this.root,stableId:this.stableId,reason,files,changed};
   atomic(path.join(this.dir,'revisions',revision.id+'.json'),revision);
   return revision;
  });}

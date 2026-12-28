@@ -38,7 +38,7 @@ extension DeskApp {
         return process
     }
 
-    func call(_ args: [String], completion: @escaping (Any?) -> Void) {
+    func call(_ args: [String], onAccessDenied: (() -> Void)? = nil, completion: @escaping (Any?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let process = try self.runtime("cli.cjs", args)
@@ -54,7 +54,10 @@ extension DeskApp {
                 DispatchQueue.main.async { completion(response?["result"]) }
             } catch {
                 DispatchQueue.main.async {
-                    self.failure(error.localizedDescription)
+                    let message = error.localizedDescription
+                    if let onAccessDenied, message.hasPrefix("EPERM:") || message.hasPrefix("EACCES:") {
+                        onAccessDenied()
+                    } else { self.failure(message) }
                     completion(nil)
                 }
             }

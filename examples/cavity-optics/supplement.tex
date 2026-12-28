@@ -1,0 +1,61 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{optics}
+
+\title{Calibration and line shape}
+\author{Iris Chen and Noah Ellis}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This companion note describes the synthetic data in
+\emph{Tracking an optical resonance}. All names and
+measurements in this example are fictional.
+\end{abstract}
+
+\section{Frequency calibration}
+We choose the peak of the reference scan as the origin of
+the frequency axis. A displacement of a cavity mirror
+increases the cavity length from $L$ to $L+\delta L$.
+For a fixed longitudinal mode number $m$ in vacuum,
+the resonant frequency changes according to
+\begin{equation}
+  \nu_m = \frac{mc}{2L},
+  \qquad
+  \frac{\delta\nu_m}{\nu_m} \simeq -\frac{\delta L}{L}.
+\end{equation}
+The negative sign explains why the tuned peak lies
+to the left of the reference peak.
+
+\section{Transmission model}
+For each trace, we use the normalized line shape
+\begin{equation}
+  T(\nu) =
+  \frac{1}{1 + [2(\nu - \nu_c)/\kappa]^2},
+\end{equation}
+where $\nu_c$ is the center frequency relative to the
+reference. At the two half-maximum points we have
+$|\nu-\nu_c|=\kappa/2$, so the full width at half
+maximum is $\kappa$.
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lcc}
+    \hline
+    Trace & $\nu_c$ (MHz) & $\kappa$ (MHz) \\
+    \hline
+    Reference & $0.0$  & $1.44$ \\
+    Tuned     & $-1.4$ & $1.44$ \\
+    \hline
+  \end{tabular}
+  \caption{Parameters used to draw the two traces.}
+\end{table}
+
+\section{Reproducing the figure}
+TikZ draws the two curves using the
+source file \texttt{figures/response.tex}. Both traces
+use a half width of $0.72$ MHz. Change the shift in
+that file and rebuild the main manuscript to explore the
+effect of changing the mirror spacing.
+\end{document}

@@ -1,104 +1,87 @@
 import Cocoa
 
-private enum BrowserPalette {
-    static let ink = NSColor(srgbRed: 0.125, green: 0.235, blue: 0.33, alpha: 1)
-    static let accent = NSColor(srgbRed: 0.09, green: 0.435, blue: 0.435, alpha: 1)
-    static let secondary = NSColor(srgbRed: 0.325, green: 0.408, blue: 0.459, alpha: 1)
-    static let sidebar = NSColor(srgbRed: 0.918, green: 0.953, blue: 0.949, alpha: 1)
+enum BrowserPalette {
+    static let ink = NSColor(srgbRed: 0.105, green: 0.15, blue: 0.20, alpha: 1)
+    static let accent = NSColor(srgbRed: 0.045, green: 0.46, blue: 0.29, alpha: 1)
+    static let secondary = NSColor(srgbRed: 0.32, green: 0.38, blue: 0.46, alpha: 1)
+    static let panel = NSColor(srgbRed: 0.952, green: 0.961, blue: 0.969, alpha: 1)
+    static let line = NSColor(srgbRed: 0.877, green: 0.897, blue: 0.92, alpha: 1)
+    static let selected = NSColor(srgbRed: 0.9, green: 0.96, blue: 0.93, alpha: 1)
+    static func tag(_ name: String) -> NSColor {
+        let colors: [NSColor] = [.systemBlue, .systemPurple, .systemTeal, .systemOrange, .systemPink, .systemIndigo]
+        return colors[name.utf8.reduce(0) { ($0 * 37 + Int($1)) % 991 } % colors.count]
+    }
 }
 
-private final class ProjectBrowser: NSWindow {
+enum LibrarySection { case all, favorites, trash }
+final class ProjectBrowser: NSWindow {
+    let openPapers = NSSegmentedControl()
+    var papersHeight: NSLayoutConstraint!
+    var paperRoots = [String]()
     let search = NSSearchField()
-    let openButton = NSButton()
+    var section = LibrarySection.all
+    var folder: URL?
+    var group: String?
+    var sortByTitle = false
+    var ascending = false
+    let titleLabel = NSTextField(labelWithString: "")
     let emptyTitle = NSTextField(labelWithString: "")
     let emptyDetail = NSTextField(labelWithString: "")
     let empty = NSStackView()
+    let emptyIcon = NSImageView()
+    let emptyAction = NSButton()
+    let newButton = NSButton()
+    let importButton = NSButton()
+    let titleSort = NSButton()
+    let dateSort = NSButton()
+    let sidebar = NSStackView()
+    let trash = LibraryButton()
+    let tagActions = NSButton()
     var indices: [Int] = []
-    var selection: String?
+    var indexReady = false
+    var revealRoot: String?
+    var libraryIssue: String?
+    var openSelection: (() -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.charactersIgnoringModifiers == "f" {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, event.charactersIgnoringModifiers == "f" {
             makeFirstResponder(search)
             search.selectText(nil)
+            return true
+        }
+        if flags.isEmpty, event.keyCode == 36, firstResponder is NSTableView {
+            openSelection?()
             return true
         }
         return super.performKeyEquivalent(with: event)
     }
 }
 
-private final class ProjectCell: NSTableCellView {
-    let name = NSTextField(labelWithString: "")
-    let path = NSTextField(labelWithString: "")
-    let opened = NSTextField(labelWithString: "")
-    let icon = NSImageView()
-
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet {
-            let selected = backgroundStyle == .emphasized
-            icon.contentTintColor = selected ? .white : BrowserPalette.accent
-            name.textColor = selected ? .white : BrowserPalette.ink
-            path.textColor = selected ? .white : BrowserPalette.secondary
-            opened.textColor = path.textColor
-        }
-    }
-
-    init() {
-        super.init(frame: .zero)
-        identifier = NSUserInterfaceItemIdentifier("ProjectCell")
-        icon.image = NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil)
-        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 19, weight: .regular)
-        name.font = .systemFont(ofSize: 14, weight: .medium)
-        path.font = .systemFont(ofSize: 12)
-        opened.font = .systemFont(ofSize: 11)
-        for view in [name, path, opened, icon] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
-        for field in [name, path] {
-            field.lineBreakMode = .byTruncatingMiddle
-            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        opened.setContentCompressionResistancePriority(.required, for: .horizontal)
-        NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 24),
-            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
-            name.bottomAnchor.constraint(equalTo: centerYAnchor, constant: -1),
-            name.trailingAnchor.constraint(lessThanOrEqualTo: opened.leadingAnchor, constant: -10),
-            path.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-            path.topAnchor.constraint(equalTo: centerYAnchor, constant: 3),
-            path.trailingAnchor.constraint(lessThanOrEqualTo: opened.trailingAnchor),
-            opened.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
-            opened.lastBaselineAnchor.constraint(equalTo: name.lastBaselineAnchor)
-        ])
-        backgroundStyle = .normal
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-}
-
+private typealias Ink = BrowserPalette
 extension DeskApp: NSSearchFieldDelegate, NSMenuDelegate {
     func createWindow() {
         let browser = ProjectBrowser(
-            contentRect: NSRect(x: 0, y: 0, width: 854, height: 540),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 696),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         window = browser
+        configureHome(browser)
         browser.title = "LaTeX Desk"
         browser.titleVisibility = .hidden
         browser.titlebarAppearsTransparent = true
         browser.isReleasedWhenClosed = false
         browser.appearance = NSAppearance(named: .aqua)
         browser.backgroundColor = .white
-        browser.minSize = NSSize(width: 724, height: 465)
+        browser.minSize = NSSize(width: 854, height: 576)
         browser.center()
-        browser.setFrameAutosaveName("LaTeX Desk Launcher")
+        if let frame = (NSScreen.main ?? browser.screen)?.visibleFrame {
+            browser.setFrame(frame, display: false)
+        }
         let content = browser.contentView!
         content.wantsLayer = true
         content.layer?.backgroundColor = NSColor.white.cgColor
-        let sidebar = makeSidebar()
+        let sidebar = makeSidebar(browser)
         let projects = makeProjectList(browser)
         for view in [sidebar, projects] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -106,314 +89,198 @@ extension DeskApp: NSSearchFieldDelegate, NSMenuDelegate {
         }
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            sidebar.topAnchor.constraint(equalTo: content.topAnchor),
+            sidebar.topAnchor.constraint(equalTo: browser.openPapers.bottomAnchor),
             sidebar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 224),
-            projects.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 22),
-            projects.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
-            projects.topAnchor.constraint(equalTo: content.topAnchor, constant: 44),
-            projects.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -15)
+            sidebar.widthAnchor.constraint(equalToConstant: 209),
+            projects.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            projects.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: 1),
+            projects.topAnchor.constraint(equalTo: browser.openPapers.bottomAnchor, constant: 8),
+            projects.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: 1)
         ])
+        if UserDefaults.standard.string(forKey: "LaTeXDesk.LibraryRoot") == nil {
+            try? FileManager.default.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
+        }
         browser.initialFirstResponder = table
+        browser.openSelection = { [weak self] in
+            guard let self else { return }
+            self.openRow(self.table.selectedRow)
+        }
         reloadProjects()
         browser.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func makeSidebar() -> NSView {
-        let sidebar = NSView()
-        sidebar.wantsLayer = true
-        sidebar.layer?.backgroundColor = BrowserPalette.sidebar.cgColor
-        let logo = NSImageView(image: NSApp.applicationIconImage)
-        logo.imageScaling = .scaleProportionallyUpOrDown
-        logo.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        logo.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        let title = label("LaTeX Desk", 21, .semibold)
-        title.textColor = BrowserPalette.ink
-        let brand = NSStackView(views: [logo, title])
-        brand.spacing = 9
-
-        func action(_ text: String, _ symbol: String, _ selector: Selector,
-                    _ shortcut: String = "", button item: NSButton = NSButton()) -> NSView {
-            item.title = " " + text
-            item.target = self
-            item.action = selector
-            item.setAccessibilityLabel(text)
-            item.bezelStyle = .inline
-            item.isBordered = false
-            item.alignment = .left
-            item.font = .systemFont(ofSize: 14, weight: .medium)
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            item.imagePosition = .imageLeading
-            item.contentTintColor = BrowserPalette.ink
-            let keys = label(shortcut, 12)
-            keys.textColor = BrowserPalette.secondary
-            let row = NSStackView(views: [item, NSView(), keys])
-            row.spacing = 3
-            row.heightAnchor.constraint(equalToConstant: 31).isActive = true
-            return row
-        }
-        let rule = NSBox()
-        rule.boxType = .separator
-        legacyMode.font = .systemFont(ofSize: 12)
-        legacyMode.controlSize = .small
-        legacyMode.toolTip = "Open the next project in the separate VS Code editor with LaTeX Workshop. MCP is available in the native editor."
-        let actions = NSStackView(views: [
-            action("Open .tex…", "doc.text", #selector(openTex), "⌘O"),
-            action("Open Project…", "folder", #selector(openProject), "⇧⌘O"),
-            rule,
-            action("New .tex…", "doc.badge.plus", #selector(newTex), "⌘N"),
-            action("New Project…", "folder.badge.plus", #selector(newProject), "⇧⌘N")
-        ])
-        let support = NSStackView(views: [
-            action("Connect Codex", "link", #selector(connectCodex), button: codexButton),
-            action("User Guide", "book", #selector(guide), "⌘?"),
-            legacyMode
-        ])
-        codexButton.toolTip = "Set up the LaTeX Desk MCP server in Codex. No manuscripts are shared automatically."
-        codexButton.contentTintColor = BrowserPalette.accent
-        for group in [actions, support] {
-            group.orientation = .vertical
-            group.alignment = .leading
-            group.spacing = 7
-            for row in group.arrangedSubviews {
-                row.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
-            }
-        }
-        support.setCustomSpacing(18, after: support.arrangedSubviews[1])
-        for view in [brand, actions, support] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            sidebar.addSubview(view)
-            view.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 20).isActive = true
-        }
-        NSLayoutConstraint.activate([
-            brand.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 42),
-            actions.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 29),
-            actions.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -20),
-            support.topAnchor.constraint(greaterThanOrEqualTo: actions.bottomAnchor, constant: 15),
-            support.trailingAnchor.constraint(equalTo: actions.trailingAnchor),
-            support.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -19)
-        ])
-        return sidebar
-    }
-
     private func makeProjectList(_ browser: ProjectBrowser) -> NSView {
-        let title = label("Recent Projects", 21, .semibold)
-        title.textColor = BrowserPalette.ink
+        let panel = NSView()
+        panel.wantsLayer = true
+        panel.layer?.backgroundColor = Ink.panel.cgColor
+        panel.layer?.cornerRadius = 15
+        panel.layer?.maskedCorners = [.layerMinXMaxYCorner]
+        panel.layer?.borderColor = Ink.line.cgColor
+        panel.layer?.borderWidth = 1
+        let title = browser.titleLabel
+        title.font = .systemFont(ofSize: 23, weight: .semibold)
+        title.textColor = Ink.ink
+        title.lineBreakMode = .byTruncatingMiddle
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let tag = browser.tagActions
+        iconButton(tag, "ellipsis.circle", "Manage tag", #selector(editTagMenu(_:)))
+        let heading = NSStackView(views: [title, tag, NSView()])
+        heading.spacing = 10
+
         let search = browser.search
-        search.placeholderString = "Search name or path"
-        search.setAccessibilityLabel("Search recent projects")
         search.delegate = self
-        search.toolTip = "Search recent projects (⌘F)"
-        search.widthAnchor.constraint(equalToConstant: 198).isActive = true
-        let header = NSStackView(views: [title, NSView(), search])
-
-        removeRecentButton = NSButton(title: "Remove", target: self, action: #selector(removeRecent(_:)))
-        renameRecentButton = NSButton(title: "Rename…", target: self, action: #selector(renameRecent(_:)))
-        removeRecentButton.toolTip = "Remove this entry from Recents. Project files and settings are kept."
-        renameRecentButton.toolTip = "Change the display name without renaming files or folders."
-        browser.openButton.title = "Open"
-        browser.openButton.target = self
-        browser.openButton.action = #selector(openSelectedProject)
-        browser.openButton.keyEquivalent = "\r"
-        browser.openButton.bezelColor = BrowserPalette.accent
-        browser.openButton.widthAnchor.constraint(equalToConstant: 90).isActive = true
-        browser.openButton.controlSize = .large
-        for button in [removeRecentButton!, renameRecentButton!, browser.openButton] {
-            button.bezelStyle = .rounded
+        search.controlSize = .large
+        search.font = .systemFont(ofSize: 14)
+        search.focusRingType = .none
+        search.setAccessibilityLabel("Search library")
+        search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        search.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let field = NSView()
+        field.wantsLayer = true
+        field.layer?.backgroundColor = NSColor.white.cgColor
+        field.layer?.borderWidth = 1
+        field.layer?.borderColor = NSColor(srgbRed: 0.60, green: 0.66, blue: 0.72, alpha: 1).cgColor
+        field.layer?.cornerRadius = 6
+        field.addSubview(search)
+        search.isBezeled = false
+        search.drawsBackground = false
+        search.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            field.heightAnchor.constraint(equalToConstant: 34),
+            search.leadingAnchor.constraint(equalTo: field.leadingAnchor, constant: 6),
+            search.trailingAnchor.constraint(equalTo: field.trailingAnchor, constant: -6),
+            search.centerYAnchor.constraint(equalTo: field.centerYAnchor)
+        ])
+        func action(_ button: NSButton, _ text: String, _ selector: Selector, primary: Bool) {
+            button.target = self
+            button.action = selector
+            button.title = text
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 14, weight: .semibold)
+            button.contentTintColor = primary ? .white : Ink.ink
+            button.wantsLayer = true
+            button.layer?.backgroundColor = (primary ? Ink.accent : NSColor.white).cgColor
+            button.layer?.cornerRadius = 17
+            button.layer?.borderColor = Ink.line.cgColor
+            button.layer?.borderWidth = primary ? 0 : 1
+            button.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            button.widthAnchor.constraint(equalToConstant: primary ? 128 : 108).isActive = true
         }
-        let controls = NSStackView(views: [renameRecentButton!, removeRecentButton!, NSView(), browser.openButton])
-        progress.style = .spinning
-        progress.controlSize = .small
-        progress.isDisplayedWhenStopped = false
-        status.font = .systemFont(ofSize: 12)
-        status.textColor = BrowserPalette.secondary
-        status.lineBreakMode = .byTruncatingTail
-        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let footer = NSStackView(views: [status, progress, NSView()])
-        footer.spacing = 6
+        action(browser.newButton, "New project", #selector(newProject), primary: true)
+        action(browser.importButton, "Import ZIP", #selector(importZIP), primary: false)
+        browser.importButton.toolTip = "Import one or more Overleaf projects"
+        let tools = NSStackView(views: [field, browser.importButton, browser.newButton])
+        tools.spacing = 12
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        tools.insertArrangedSubview(spacer, at: 1)
+        let desired = field.widthAnchor.constraint(equalTo: panel.widthAnchor, multiplier: 0.57)
+        desired.priority = .defaultHigh
 
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("project"))
+        let card = NSView()
+        card.wantsLayer = true
+        card.layer?.backgroundColor = NSColor.white.cgColor
+        card.layer?.borderColor = Ink.line.cgColor
+        card.layer?.borderWidth = 1
+        card.layer?.cornerRadius = 8
+        let columns = LibraryHeader(browser)
+        for button in [browser.titleSort, browser.dateSort] {
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 13, weight: .semibold)
+            button.contentTintColor = Ink.ink
+            button.target = self
+            button.action = #selector(sortLibrary(_:))
+            button.alignment = .left
+        }
+        let line = NSView()
+        line.wantsLayer = true
+        line.layer?.backgroundColor = Ink.line.cgColor
+        let column = NSTableColumn(identifier: .init("project"))
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.style = .inset
-        table.rowHeight = 54
-        table.intercellSpacing = NSSize(width: 0, height: 3)
+        table.style = .plain
+        table.rowHeight = 45
+        table.intercellSpacing = .zero
+        table.selectionHighlightStyle = .none
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.delegate = self
         table.dataSource = self
         table.target = self
-        table.doubleAction = #selector(openRecent)
-        table.setAccessibilityLabel("Recent projects")
+        table.action = #selector(openRecent)
+        table.setAccessibilityLabel("Project Library")
         let menu = NSMenu()
         menu.delegate = self
-        menu.autoenablesItems = false
-        menu.addItem(withTitle: "Open", action: #selector(openRecent), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Copy Main File Path", action: #selector(copyMainPath), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Show in Finder", action: #selector(revealMainFile), keyEquivalent: "").target = self
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Rename…", action: #selector(renameRecent(_:)), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Remove from Recents", action: #selector(removeRecent(_:)), keyEquivalent: "").target = self
         table.menu = menu
         let scroll = NSScrollView()
         scroll.documentView = table
+        scroll.scrollerStyle = .overlay
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-
         let empty = browser.empty
         empty.orientation = .vertical
         empty.spacing = 8
-        let symbol = NSImageView()
-        symbol.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-        symbol.contentTintColor = BrowserPalette.accent
-        symbol.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 32, weight: .light)
-        empty.addArrangedSubview(symbol)
-        empty.setCustomSpacing(16, after: symbol)
-        browser.emptyTitle.font = .systemFont(ofSize: 16, weight: .semibold)
-        browser.emptyTitle.textColor = BrowserPalette.ink
-        browser.emptyDetail.textColor = BrowserPalette.secondary
+        browser.emptyIcon.contentTintColor = Ink.accent
+        browser.emptyIcon.symbolConfiguration = .init(pointSize: 36, weight: .light)
+        empty.addArrangedSubview(browser.emptyIcon)
+        empty.setCustomSpacing(12, after: browser.emptyIcon)
+        browser.emptyTitle.font = .systemFont(ofSize: 17, weight: .semibold)
+        browser.emptyTitle.textColor = Ink.ink
+        browser.emptyDetail.textColor = Ink.secondary
         empty.addArrangedSubview(browser.emptyTitle)
         empty.addArrangedSubview(browser.emptyDetail)
+        let link = browser.emptyAction
+        link.isBordered = false
+        link.target = self
+        link.action = #selector(showRecents)
+        link.title = "Open Recent…"
+        link.contentTintColor = Ink.accent
+        link.font = .systemFont(ofSize: 13, weight: .medium)
+        empty.addArrangedSubview(link)
+        empty.setCustomSpacing(14, after: browser.emptyDetail)
 
-        let panel = NSView()
-        for view in [header, scroll, controls, footer, empty] {
+        for view in [columns, line, scroll, empty] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(view)
+        }
+        status.font = .systemFont(ofSize: 11)
+        status.textColor = Ink.secondary
+        status.lineBreakMode = .byTruncatingMiddle
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        progress.style = .spinning
+        progress.controlSize = .small
+        progress.isDisplayedWhenStopped = false
+        let footer = NSStackView(views: [progress, status, NSView()])
+        for view in [heading, tools, card, footer] {
             view.translatesAutoresizingMaskIntoConstraints = false
             panel.addSubview(view)
-            if view !== empty {
-                let inset: CGFloat = view === scroll ? -10 : 0
-                view.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: inset).isActive = true
-                view.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -inset).isActive = true
-            }
+            view.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 22).isActive = true
+            view.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -22).isActive = true
         }
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: panel.topAnchor),
-            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 18),
-            scroll.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -12),
-            controls.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
-            footer.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            desired,
+            heading.topAnchor.constraint(equalTo: panel.topAnchor, constant: 20),
+            tools.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 16),
+            card.topAnchor.constraint(equalTo: tools.bottomAnchor, constant: 16),
+            card.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -32),
+            footer.centerYAnchor.constraint(equalTo: card.bottomAnchor, constant: 15),
+            columns.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            columns.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            columns.topAnchor.constraint(equalTo: card.topAnchor),
+            columns.heightAnchor.constraint(equalToConstant: 42),
+            line.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            line.topAnchor.constraint(equalTo: card.topAnchor, constant: 42),
+            line.heightAnchor.constraint(equalToConstant: 1),
+            scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+            scroll.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
+            scroll.topAnchor.constraint(equalTo: line.bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -7),
             empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor)
         ])
         return panel
-    }
-
-    func controlTextDidChange(_ obj: Notification) { reloadProjects() }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        if command == #selector(NSResponder.insertNewline(_:)) {
-            openSelectedProject()
-            return true
-        }
-        if command == #selector(NSResponder.moveDown(_:)), table.numberOfRows > 0 {
-            window.makeFirstResponder(table)
-            if table.selectedRow < 0 { table.selectRowIndexes([0], byExtendingSelection: false) }
-            return true
-        }
-        return false
-    }
-
-    // Keep the canonical root as selection identity across asynchronous refreshes and filter changes.
-    func reloadProjects(selecting root: String? = nil) {
-        guard let browser = window as? ProjectBrowser else { return }
-        let previous = root ?? browser.selection
-        let text = browser.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let query = text.hasPrefix("~/") ? (text as NSString).expandingTildeInPath : text
-        browser.indices = recents.indices.filter { index in
-            query.isEmpty || ["name", "root", "input"].contains { key in
-                (recents[index][key] as? String)?.localizedStandardContains(query) == true
-            }
-        }
-        browser.empty.isHidden = !browser.indices.isEmpty
-        browser.emptyTitle.stringValue = recents.isEmpty ? "No recent projects" : "No matching projects"
-        browser.emptyDetail.stringValue = recents.isEmpty
-            ? "Open a .tex file or create a project to get started."
-            : "Try another file name or folder."
-        table.reloadData()
-        if !browser.indices.isEmpty {
-            let row = browser.indices.firstIndex { recents[$0]["root"] as? String == previous } ?? 0
-            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-            table.scrollRowToVisible(row)
-        } else {
-            table.deselectAll(nil)
-        }
-        updateProjectSelection(browser)
-    }
-
-    func recentIndex(_ row: Int) -> Int {
-        guard let browser = window as? ProjectBrowser, browser.indices.indices.contains(row) else { return -1 }
-        return browser.indices[row]
-    }
-
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        (window as? ProjectBrowser)?.indices.count ?? 0
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        if let browser = window as? ProjectBrowser { updateProjectSelection(browser) }
-    }
-
-    private func updateProjectSelection(_ browser: ProjectBrowser) {
-        let index = recentIndex(table.selectedRow)
-        browser.openButton.isEnabled = recents.indices.contains(index)
-        browser.selection = browser.openButton.isEnabled ? recents[index]["root"] as? String : nil
-        updateRecentActions()
-    }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let index = recentIndex(row)
-        guard recents.indices.contains(index) else { return nil }
-        let recent = recents[index]
-        let cell = tableView.makeView(withIdentifier: NSUserInterfaceItemIdentifier("ProjectCell"), owner: self)
-            as? ProjectCell ?? ProjectCell()
-        cell.name.stringValue = recent["name"] as? String ?? "Untitled"
-        let root = recent["root"] as? String ?? ""
-        cell.path.stringValue = (root as NSString).abbreviatingWithTildeInPath
-        cell.toolTip = root
-        cell.opened.stringValue = ""
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let raw = recent["opened"] as? String, let date = formatter.date(from: raw) {
-            let today = Calendar.current.isDateInToday(date)
-            cell.opened.stringValue = DateFormatter.localizedString(from: date,
-                dateStyle: today ? .none : .medium, timeStyle: today ? .short : .none)
-        }
-        return cell
-    }
-
-    @objc private func openSelectedProject() { openProjectRow(table.selectedRow) }
-    @objc func openRecent() { openProjectRow(table.clickedRow) }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === table.menu else { return }
-        let enabled = !busy && clickedRoot != nil
-        for item in menu.items { item.isEnabled = enabled }
-    }
-
-    private var clickedRoot: String? {
-        let index = recentIndex(table.clickedRow)
-        guard recents.indices.contains(index) else { return nil }
-        return recents[index]["root"] as? String
-    }
-
-    @objc private func copyMainPath() {
-        guard let root = clickedRoot else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(root, forType: .string)
-    }
-
-    @objc private func revealMainFile() {
-        guard let root = clickedRoot else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: root)])
-    }
-
-    private func openProjectRow(_ row: Int) {
-        let index = recentIndex(row)
-        guard !busy, recents.indices.contains(index), let root = recents[index]["root"] as? String else { return }
-        let recent = recents[index]
-        openPath(recent["input"] as? String ?? root, preferredRoot: root,
-                 rememberedMode: recent["mode"] as? String,
-                 rememberedConfig: recent["configurationKey"] as? String)
     }
 }

@@ -1,0 +1,332 @@
+import Cocoa
+import PDFKit
+
+// A fake API transport for the actual project chat controller. No server, Codex
+// process, credential or MCP session is required. TeX and PDFKit are real.
+private final class LocalAPI: URLProtocol {
+    static let prompt = "Use “transmission peak” in the abstract and conclusion. Keep the equation unchanged."
+    static let oldA = "The maximum shifts to the red."
+    static let newA = "The transmission peak shifts to the red."
+    static let oldB = "We track the signal in five scans."
+    static let newB = "We track the transmission peak in five scans."
+    static let summary = "Use one term in both sections"
+    static let done = "Both sections now use “transmission peak”. The updated PDF contains both changes."
+    static let auto = "Revise the abstract automatically and check the result."
+    static let broken = #"The \unknownFixtureCommand{peak} shifts to the red."#
+    static let waiting = "Wait for cancellation"
+    static let host = "api.example.invalid"
+    static let responses = CommandLine.arguments.contains("--responses")
+    static let format = responses ? "responses" : "chat"
+    private static let lock = NSLock()
+    private static var calls = 0
+    private static var stopped = false
+    static var count: Int { lock.lock(); defer { lock.unlock() }; return calls }
+    static var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+    private var hanging = false
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {
+        if hanging {
+            Self.lock.lock()
+            Self.stopped = true
+            Self.lock.unlock()
+        }
+    }
+    override func startLoading() {
+        let url = request.url!
+        precondition(url.absoluteString == "https://api.example.invalid/v1/" + (Self.responses ? "responses" : "chat/completions"))
+        precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+        let stream = request.httpBodyStream ?? InputStream(data: request.httpBody!)
+        stream.open()
+        defer { stream.close() }
+        let body = try! JSONSerialization.jsonObject(with: stream) as! Payload
+        precondition(body["model"] as? String == "demo-model")
+        let raw: String
+        if Self.responses {
+            precondition(body["store"] as? Bool == false && body["instructions"] as? String == ManuscriptChatTurn.directions)
+            raw = body["input"] as! String
+        } else {
+            let messages = body["messages"] as! [[String:String]]
+            precondition(messages.count == 2 && messages.first?["role"] == "system")
+            raw = messages.last!["content"]!
+        }
+        precondition(!raw.contains("/private/tmp/") && !raw.contains("SECRET-FIXTURE"))
+        let input = try! JSONSerialization.jsonObject(with: Data(raw.utf8)) as! Payload
+        precondition(input["master"] as? String == "main.tex" && input["active"] as? String == "main.tex")
+        let paths = input["files"] as! [String]
+        precondition(paths.contains("main.tex") && paths.contains("chapter.tex") && !paths.contains("passwords.txt"))
+        let results = String(decoding: try! JSONSerialization.data(withJSONObject: input["results"]!), as: UTF8.self)
+        Self.lock.lock()
+        Self.calls += 1
+        let step = Self.calls
+        Self.lock.unlock()
+        if input["request"] as? String == Self.waiting {
+            hanging = true
+            return
+        }
+        precondition(input["request"] as? String == (step <= 3 ? Self.prompt : Self.auto))
+        let answer: Payload
+        switch step {
+        case 1:
+            precondition(results.contains(Self.oldA) && !results.contains(Self.oldB))
+            answer = ["action":"read", "files":[["path":"chapter.tex"]]]
+        case 2:
+            precondition(results.contains(Self.oldB))
+            answer = ["action":"edit", "summary":Self.summary, "edits":[
+                ["path":"main.tex", "oldText":Self.oldA, "newText":Self.newA],
+                ["path":"chapter.tex", "oldText":Self.oldB, "newText":Self.newB]
+            ]]
+        case 3:
+            precondition(results.contains("success") && results.contains("pages") && results.contains("firstText"),
+                         "Missing compilation or PDF feedback")
+            precondition(results.contains("transmission peak"), "The model received an outdated PDF")
+            answer = ["action":"done", "answer":Self.done]
+        case 4:
+            answer = ["action":"edit", "summary":"Try a new sentence", "edits":[
+                ["path":"main.tex", "oldText":Self.oldA, "newText":Self.broken]
+            ]]
+        case 5:
+            let rows = input["results"] as! [Payload]
+            let build = rows.last!
+            precondition(build["state"] as? String == "failed" && build["pdfChecked"] as? Bool == false)
+            precondition(build["pdf"] == nil && build["diagnostics"] != nil && !results.contains("firstText"))
+            answer = ["action":"read", "files":[["path":"main.tex"]]]
+        case 6:
+            let rows = input["results"] as! [Payload]
+            let read = rows.last!["files"] as! [Payload]
+            precondition((read.first!["text"] as! String).contains(Self.broken))
+            answer = ["action":"edit", "summary":"Use plain text", "edits":[
+                ["path":"main.tex", "oldText":Self.broken, "newText":Self.newA]
+            ]]
+        case 7:
+            let rows = input["results"] as! [Payload]
+            let build = rows.last!
+            precondition(build["state"] as? String == "success" && build["pdfChecked"] as? Bool == true)
+            let pdf = build["pdf"] as! Payload
+            precondition((pdf["firstText"] as! String).contains("transmission peak"))
+            answer = ["action":"done", "answer":"The revised abstract now compiles."]
+        default: fatalError("Unexpected model call")
+        }
+        let reply = String(decoding: try! JSONSerialization.data(withJSONObject: answer), as: UTF8.self)
+        let envelope: Payload
+        if Self.responses {
+            let message: Payload = ["type":"message", "role":"assistant", "status":"completed",
+                                "content":[["type":"output_text","text":reply]]]
+            envelope = ["status":"completed", "output":[message]]
+        } else {
+            envelope = ["choices":[["finish_reason":"stop","message":["role":"assistant","content":reply]]]]
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: envelope))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+@main enum ChatProjectProbe {
+    static func spin(_ seconds: TimeInterval = 0.05) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+    static func wait(_ step: String, _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(32)
+        while !condition() {
+            precondition(Date() < deadline, "Timed out waiting for \(step)")
+            spin()
+        }
+    }
+    static func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
+    static func capture(_ view: NSView) throws {
+        view.wantsLayer = true
+        view.layer?.backgroundColor = view.window?.backgroundColor.cgColor
+        view.layoutSubtreeIfNeeded()
+        let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: image)
+        let file = URL(fileURLWithPath: "build/chat-project.png")
+        try image.representation(using: .png, properties: [:])!.write(to: file, options: .atomic)
+    }
+    static func main() throws {
+        let root = CommandLine.arguments[1]
+        let env = ProcessInfo.processInfo.environment
+        precondition(root.hasPrefix("/private/tmp/latex-desk-chat.") &&
+                     env["HOME"] == root && env["CFFIXED_USER_HOME"] == root &&
+                     env["LATEX_DESK_HOME"] == root + "/desk" && env["CODEX_HOME"] == root + "/codex" &&
+                     env["DESK_PROBE_RESOURCES"] == root + "/resources")
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let guardTimer = Timer(timeInterval: 0.1, repeats: true) { _ in
+            precondition(NSApp.modalWindow == nil, "Unexpected modal dialog")
+        }
+        RunLoop.main.add(guardTimer, forMode: .modalPanel)
+        defer { guardTimer.invalidate() }
+        let scope = UUID().uuidString
+        WritingAISettings.preferences = UserDefaults(suiteName: scope)!
+        defer { WritingAISettings.preferences.removePersistentDomain(forName: scope) }
+        UserDefaults.standard.set(root + "/Library Projects", forKey: "LaTeXDesk.LibraryRoot")
+        func service(_ host: String) {
+            WritingAISettings.preferences.set(["provider":"custom", "format":LocalAPI.format, "customModel":"demo-model",
+                                                "address":"https://" + host + "/v1"], forKey: "LaTeXDesk.AIWriting")
+        }
+        service(LocalAPI.host)
+        let app = DeskApp()
+        NSApp.delegate = app
+        app.createMenu()
+        app.createWindow()
+        let folder = root + "/Cavity optics"
+        let path = folder + "/main.tex", chapter = folder + "/chapter.tex"
+        let source = """
+            \\documentclass[11pt]{article}
+            \\usepackage{amsmath}
+
+            \\title{Tracking a cavity resonance}
+            \\author{Optics laboratory}
+            \\date{}
+
+            \\begin{document}
+            \\maketitle
+
+            \\begin{abstract}
+            \(LocalAPI.oldA)
+            We compare five scans at different temperatures.
+            \\end{abstract}
+
+            \\section{Measurement}
+            The optical length depends on the refractive index.
+            For a cavity of length $L$, the resonance obeys
+            \\begin{equation}
+              m\\lambda = 2 n L.
+            \\end{equation}
+
+            \\input{chapter}
+            \\end{document}
+
+            """
+        let part = "\\section{Conclusion}\n" + LocalAPI.oldB + "\n"
+        try source.write(toFile: path, atomically: true, encoding: .utf8)
+        try part.write(toFile: chapter, atomically: true, encoding: .utf8)
+        try "SECRET-FIXTURE".write(toFile: folder + "/passwords.txt", atomically: true, encoding: .utf8)
+        func call(_ args: [String]) -> Payload {
+            var result: Payload?
+            app.call(args) { result = $0 as? Payload }
+            wait(args[0]) { result != nil }
+            return result!
+        }
+        let fingerprint = call(["inspect", path])["configurationKey"] as! String
+        let payload = call(["native-open", path, path, "isolated", app.resources, "approved", fingerprint])
+        let paper = try Manuscript(app: app, payload: payload)
+        app.documents[path] = paper
+        paper.start()
+        let host = paper.ui.window!
+        let content = host.contentView!
+        host.setContentSize(NSSize(width: 1290, height: 682))
+        wait("initial build") { !paper.building }
+        let pdf = URL(fileURLWithPath: paper.info.final)
+        let originalPDF = try Data(contentsOf: pdf)
+        func checkSources(edited: Bool) {
+            let expected = edited ? source.replacingOccurrences(of: LocalAPI.oldA, with: LocalAPI.newA) : source
+            let expectedPart = edited ? part.replacingOccurrences(of: LocalAPI.oldB, with: LocalAPI.newB) : part
+            let main = try! String(contentsOfFile: path, encoding: .utf8)
+            let section = try! String(contentsOfFile: chapter, encoding: .utf8)
+            precondition(main == expected && section == expectedPart && !paper.dirty && paper.ui.editor.string == expected)
+        }
+        func checkPDF(edited: Bool) {
+            precondition(paper.state == "success" && !paper.ui.mcpEnabled)
+            let displayed = paper.ui.pdfText(page: 1)!.text
+            let exported = PDFDocument(url: pdf)!.page(at: 0)!.string!
+            for text in [displayed, exported] {
+                let words = text.decomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+                precondition(words.contains(edited ? LocalAPI.newA : LocalAPI.oldA) && words.contains(edited ? LocalAPI.newB : LocalAPI.oldB), words)
+            }
+        }
+        checkSources(edited: false)
+        checkPDF(edited: false)
+        let chat = ManuscriptChat(paper)
+        paper.chat = chat
+        chat.makeWriter = {
+            CodexWriter(timeout: 3, keySource: { route in
+                guard case .compatible(let url, let format) = route, format == LocalAPI.format, url.host == LocalAPI.host else {
+                    fatalError("Unexpected route")
+                }
+                return nil
+            }, transport: LocalAPI.self)
+        }
+        chat.present()
+        spin()
+        precondition(paper.ui.assistantVisible)
+        func consent(_ allow: Bool) {
+            wait("project consent") { host.attachedSheet != nil }
+            host.endSheet(host.attachedSheet!, returnCode: allow ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+            wait("consent closed") { host.attachedSheet == nil }
+        }
+        chat.view.onSend?(LocalAPI.prompt, false, false)
+        precondition(LocalAPI.count == 0)
+        consent(true)
+        wait("review") { chat.pendingID != nil }
+        precondition(chat.busy && !paper.building && LocalAPI.count == 2)
+        checkSources(edited: false)
+        let previewPDF = try Data(contentsOf: pdf)
+        precondition(originalPDF == previewPDF)
+        let elements = views(chat.view)
+        let preview = elements.compactMap { ($0 as? NSTextView)?.string }.joined(separator: "\n")
+        precondition(preview.contains(LocalAPI.newA) && preview.contains(LocalAPI.newB))
+        precondition(elements.compactMap { $0 as? NSButton }.contains {
+            $0.accessibilityLabel() == "Apply all" && $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor
+        })
+        spin()
+        try capture(content)
+        chat.view.onApply?("stale-id")
+        checkSources(edited: false)
+        chat.view.onApply?(chat.pendingID!)
+        wait("post-apply build and PDF review") { !paper.building && !chat.busy }
+        precondition(chat.pendingID == nil && LocalAPI.count == 3)
+        checkSources(edited: true)
+        checkPDF(edited: true)
+        let log = try String(contentsOfFile: paper.info.session + "/build.log", encoding: .utf8)
+        precondition(log.contains("-norc") && log.contains("-no-shell-escape"))
+        precondition(views(chat.view).compactMap { ($0 as? NSTextView)?.string }.contains(LocalAPI.done))
+        print("Project chat reviewed two sources, applied both, built locally and sent current PDF feedback.")
+        chat.view.onUndo?()
+        wait("undo build") { !paper.building && !chat.busy }
+        checkSources(edited: false)
+        checkPDF(edited: false)
+        precondition(LocalAPI.count == 3)
+
+        // A failed auto edit must not forward an earlier, successful preview.
+        // Reread the broken source, repair it and undo both writes in one go.
+        chat.view.onSend?(LocalAPI.auto, false, true)
+        wait("compile failure and automatic repair") { !paper.building && !chat.busy }
+        precondition(LocalAPI.count == 7 && paper.state == "success" && chat.pendingID == nil)
+        precondition(paper.ui.editor.string == source.replacingOccurrences(of: LocalAPI.oldA, with: LocalAPI.newA))
+        precondition(paper.ui.pdfText(page: 1)?.text.contains("transmission peak") == true)
+        chat.view.onUndo?()
+        wait("undo automatic repair") { !paper.building && !chat.busy }
+        checkSources(edited: false)
+        checkPDF(edited: false)
+        print("Failed build withheld stale PDF. Automatic reread, repair, fresh PDF and full undo passed.")
+
+        chat.view.onSend?(LocalAPI.waiting, false, false)
+        wait("in-flight request") { LocalAPI.count == 8 }
+        chat.view.onStop?()
+        wait("cancel") { !chat.busy && LocalAPI.cancelled }
+        checkSources(edited: false)
+        service("second.invalid")
+        chat.present()
+        spin()
+        chat.view.onSend?("Confirm the new service.", false, false)
+        consent(false)
+        spin()
+        precondition(!chat.busy && LocalAPI.count == 8)
+        service(LocalAPI.host)
+        chat.present()
+        chat.view.onRevoke?()
+        chat.view.onSend?("Access was revoked.", false, false)
+        consent(false)
+        spin()
+        precondition(!chat.busy && LocalAPI.count == 8)
+        checkSources(edited: false)
+        print("Whole-turn undo, cancellation and separate provider authorization passed.")
+        var drained = false
+        if DeskHistory.finishPending({ drained = true }) { wait("history") { drained } }
+        app.quitting = true
+        host.close()
+        app.window.close()
+    }
+}

@@ -30,28 +30,7 @@ function atomic(file, data) {
   fs.writeFileSync(temp, typeof data==='string'||Buffer.isBuffer(data)?data:JSON.stringify(data,null,2)+'\n');
   fs.renameSync(temp,file);
 }
-function removeRecent(root){
-  const file=path.join(HOME,'recents.json');let items=[];
-  try{items=JSON.parse(read(file));}catch(e){if(e.code!=='ENOENT')throw e;}
-  const kept=items.filter(item=>item.root!==root);atomic(file,kept);return kept;
-}
-function recentProjects(){
-  let items=[];try{items=JSON.parse(read(path.join(HOME,'recents.json')));}catch(e){if(e.code!=='ENOENT')throw e;}
-  const names=projectNames();
-  return items.map(item=>({...item,name:names[item.root]||path.basename(item.project||path.dirname(item.root))}));
-}
-function projectNames(){
-  try{return JSON.parse(read(path.join(HOME,'project-names.json')));}catch(e){if(e.code==='ENOENT')return {};throw e;}
-}
-function renameRecent(root,name){
-  if(!recentProjects().some(item=>item.root===root))throw Error('This project is no longer in Recents.');
-  if(typeof name!=='string')throw Error('Enter a display name.');
-  name=name.trim();
-  if(name.length>120||/[\x00-\x1f\x7f]/.test(name))throw Error('Use a display name of up to 120 characters on one line.');
-  const names=projectNames();if(name)names[root]=name;else delete names[root];
-  atomic(path.join(HOME,'project-names.json'),names);
-  return recentProjects();
-}
+const library = require('./library.cjs')(HOME, atomic, hasDocumentClass, hash);
 function walk(dir, count={n:0}, depth=0) {
   if(depth>12) return [];
   const files=[];
@@ -65,6 +44,9 @@ function walk(dir, count={n:0}, depth=0) {
   return files;
 }
 const stripComments = s => s.replace(/(?<!\\)%.*$/gm,'');
+function hasDocumentClass(source) {
+  return /\\documentclass(?:\s*\[[\s\S]*?\])?\s*\{(?!subfiles\})/.test(stripComments(source));
+}
 function declaredRoot(file, seen=new Set()) {
   if(seen.has(file)) throw Error('Circular % !TeX root declaration: '+file);
   seen.add(file);
@@ -102,18 +84,18 @@ function inspect(input) {
   if(requested) {
     const root=declaredRoot(requested);
     if(root!==requested) { candidates=[root]; project=path.dirname(root); }
-    else if(/\\documentclass(?:\s*\[[\s\S]*?\])?\s*\{(?!subfiles\})/.test(stripComments(read(requested)))) candidates=[requested];
+    else if(hasDocumentClass(read(requested))) candidates=[requested];
     else {
       for(let level=0;level<3;level++) {
         const files=walk(project);
-        const roots=files.filter(f=>/\\documentclass(?:\s*\[[\s\S]*?\])?\s*\{(?!subfiles\})/.test(stripComments(read(f))));
+        const roots=files.filter(f=>hasDocumentClass(read(f)));
         candidates=roots.filter(r=>includes(r,requested));
         if(candidates.length) break;
         if(fs.existsSync(path.join(project,'.git'))) break;
         project=path.dirname(project);
       }
     }
-  } else candidates=walk(project).filter(f=>/\\documentclass(?:\s*\[[\s\S]*?\])?\s*\{(?!subfiles\})/.test(stripComments(read(f))));
+  } else candidates=walk(project).filter(f=>hasDocumentClass(read(f)));
   if(!candidates.length) throw Error('No unambiguous document root found. Open the intended main .tex or add a % !TeX root declaration to the subfile.');
   const actualConfig=path.join(project,'.vscode/settings.json');
   if(fs.existsSync(actualConfig)) settings={...settings,...jsonc(read(actualConfig))};
@@ -121,11 +103,14 @@ function inspect(input) {
     ...['.latexmkrc','latexmkrc'].map(n=>path.join(project,n)).filter(fs.existsSync),
     ...['.latexmkrc','.config/latexmk/latexmkrc'].map(n=>path.join(os.homedir(),n)).filter(fs.existsSync)].filter(Boolean);
   const workspaceFiles=fs.readdirSync(project).filter(n=>n.endsWith('.code-workspace')).map(n=>path.join(project,n));
-  // A root under a workspace subdirectory may load a second local rc.
-  if (candidates.length === 1) {
+  // The user chooses a root after inspection. Any candidate's directory can
+  // supply latexmk configuration, so the shared trust key must cover them all.
+  const candidateDirs = [...new Set(candidates.map(file => path.dirname(file)))].sort();
+  const known = new Set(configs);
+  for (const dir of candidateDirs) {
     for (const name of ['.latexmkrc','latexmkrc']) {
-      const file = path.join(path.dirname(candidates[0]),name);
-      if (fs.existsSync(file) && !configs.includes(file)) configs.push(file);
+      const file = path.join(dir,name);
+      if (!known.has(file) && fs.existsSync(file)) configs.push(file);
     }
   }
   const configurationKey=hash(JSON.stringify(settings)+configs.map(f=>f+'\n'+read(f)).join('\n'));
@@ -184,11 +169,11 @@ function setup(info,root,mode,resources,native=false) {
     mode:mode||previous.mode||'isolated',settings:info.settings,configs:info.configs,session,cache,output,
     preview,final:path.join(dir,base+'.pdf'),legacyPreview:previous.preview&&previous.preview!==preview?previous.preview:previous.legacyPreview,
     resources,tex:dep.tex,code:dep.code,recipe:previous.recipe||null,approved:previous.approved===true,configurationKey:info.configurationKey};
+  const {name,stableId,previousRoots} = library.recordOpened({root, input:info.input, name:path.basename(info.project),
+    project:info.project, mode:manifest.mode, configurationKey:info.configurationKey},true);
+  Object.assign(manifest, {stableId, previousRoots});
   atomic(manifestFile,manifest);
-  let recents=[]; try{recents=JSON.parse(read(path.join(HOME,'recents.json')));}catch{}
-  recents=recents.filter(r=>r.root!==root); recents.unshift({root,input:info.input,name:path.basename(info.project),project:info.project,mode:manifest.mode,configurationKey:info.configurationKey,opened:new Date().toISOString()});
-  atomic(path.join(HOME,'recents.json'),recents.slice(0,20));
-  if (native) return {...manifest, manifestFile, name:projectNames()[root] || path.basename(info.project)};
+  if (native) return {...manifest, manifestFile, name};
   const settings={...info.settings,
     'window.title':base+' — LaTeX Desk${separator}${activeEditorShort}',
     'workbench.colorTheme':'Light Modern','workbench.preferredLightColorTheme':'Light Modern','window.autoDetectColorScheme':false,
@@ -233,4 +218,4 @@ function setup(info,root,mode,resources,native=false) {
     {key:'cmd+alt+v',command:'latexDesk.preview'}, {key:'cmd+b',command:'latexDesk.files'}]);
   return {...manifest,manifestFile,workspace,userDir};
 }
-module.exports={HOME,hash,read,jsonc,atomic,removeRecent,recentProjects,renameRecent,walk,declaredRoot,includes,inspect,codeApp,codeExecutable,dependencies,setup};
+module.exports={HOME,hash,read,jsonc,atomic,...library,walk,declaredRoot,includes,inspect,codeApp,codeExecutable,dependencies,setup};

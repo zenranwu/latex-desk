@@ -3,16 +3,31 @@ import UniformTypeIdentifiers
 
 final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate {
     var window: NSWindow!
+    private var userGuide: WritingGuide?
     let table = NSTableView()
-    let status = NSTextField(labelWithString: "Local writing · Local compilation")
+    let status = NSTextField(labelWithString: "")
     let progress = NSProgressIndicator()
-    var removeRecentButton: NSButton!
-    var renameRecentButton: NSButton!
-    var recents: [[String: Any]] = []
-    var busy = false
+    private var libraryRevision = 0
+    // The indexer can discover and register new files. Never let it observe
+    // the gap between a directory rename and the metadata transaction.
+    let libraryIndexing = DispatchGroup()
+    var recents: [[String: Any]] = [] {
+        didSet {
+            libraryRevision += 1
+            (window as? ProjectBrowser)?.indexReady = true
+        }
+    }
+    var busy = false {
+        didSet { if busy { libraryRevision += 1 } }
+    }
     var quitting = false
+    var movingProject = false
     let legacyMode = NSButton(checkboxWithTitle: "Use VS Code for this project", target: nil, action: nil)
-    var documents: [String: Manuscript] = [:]
+    var documents: [String: Manuscript] = [:] {
+        didSet {
+            if !quitting, window?.isVisible == true, documents.count < oldValue.count { prepareLibrary() }
+        }
+    }
     let codexButton = NSButton()
     var connectingCodex = false
     #if DESK_BUTTON_PROBE
@@ -43,7 +58,7 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag || documents.isEmpty { showProjects() }
+        showProjects()
         return true
     }
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -55,11 +70,15 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     @objc func showProjects() {
+        let revision = libraryRevision
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        prepareLibrary()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        refreshRecents()
+        if revision == libraryRevision { refreshRecents() }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if movingProject { return .terminateCancel }
         for paper in documents.values where !paper.confirmClose() { return .terminateCancel }
         quitting = true
         for paper in Array(documents.values) { paper.ui.window?.close() }
@@ -75,6 +94,7 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         let appMenu = NSMenu()
         appItem.submenu = appMenu
         appMenu.addItem(withTitle: "About LaTeX Desk", action: #selector(about), keyEquivalent: "").target = self
+        appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: "Hide LaTeX Desk", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -96,11 +116,36 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open .tex…", action: #selector(openTex), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Open Project…", action: #selector(openProject), keyEquivalent: "O").target = self
-        menu.addItem(withTitle: "Recent Projects", action: #selector(showProjects), keyEquivalent: "0").target =
-            self
+        menu.addItem(withTitle: "Home — Project Library", action: #selector(showProjects), keyEquivalent: "0").target = self
+        menu.addItem(withTitle: "Open Another Tab…", action: #selector(newWindowForTab(_:)), keyEquivalent: "t").target = self
+        menu.addItem(withTitle: "Open Recent…", action: #selector(showRecents), keyEquivalent: "").target = self
+        menu.delegate = self
+        menu.addItem(withTitle: "Add to Library…", action: #selector(WritingWindow.showInLibrary(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Import Overleaf ZIP…", action: #selector(importZIP), keyEquivalent: "I").target = self
+        menu.addItem(withTitle: "New Folder…", action: #selector(newLibraryFolder), keyEquivalent: "").target = self
+        let legacy = NSMenuItem()
+        legacy.view = legacyMode
+        legacyMode.frame = NSRect(x: 0, y: 0, width: 235, height: 26)
+        legacyMode.title = "Open next project in VS Code"
+        menu.addItem(legacy)
         menu.addItem(.separator())
         menu.addItem(
             withTitle: "Save and Build", action: #selector(WritingWindow.saveDocument(_:)), keyEquivalent: "s")
+        menu.addItem(.separator())
+        menu.addItem(
+            withTitle: "Show Source in Finder", action: #selector(WritingWindow.showSourceInFinder(_:)),
+            keyEquivalent: "r")
+        menu.addItem(
+            withTitle: "Show PDF in Finder", action: #selector(WritingWindow.showPDFInFinder(_:)),
+            keyEquivalent: "r"
+        ).keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(
+            withTitle: "Open Project Folder", action: #selector(WritingWindow.openProjectFolder(_:)),
+            keyEquivalent: "")
+        menu.addItem(
+            withTitle: "Open Project Data Folder", action: #selector(WritingWindow.openProjectDataFolder(_:)),
+            keyEquivalent: "")
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = NSMenuItem()
         bar.addItem(edit)
@@ -125,11 +170,20 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         doc.submenu = dm
         dm.addItem(
             withTitle: "Source Files", action: #selector(WritingWindow.chooseSource(_:)), keyEquivalent: "b")
+        dm.addItem(withTitle: "Project Files…", action: #selector(WritingWindow.openFiles(_:)), keyEquivalent: "B")
+        dm.addItem(withTitle: "Outline…", action: #selector(WritingWindow.outline(_:)), keyEquivalent: "o")
+            .keyEquivalentModifierMask = [.command, .option]
+        dm.addItem(withTitle: "Find in Manuscript…", action: #selector(WritingWindow.searchManuscript(_:)), keyEquivalent: "F")
+        dm.addItem(withTitle: "Word Count…", action: #selector(WritingWindow.wordCount(_:)), keyEquivalent: "")
+        dm.addItem(.separator())
         dm.addItem(
             withTitle: "Build or Stop PDF", action: #selector(WritingWindow.buildPDF(_:)), keyEquivalent: "b"
         ).keyEquivalentModifierMask = [.command, .option]
         dm.addItem(withTitle: "Show in PDF", action: #selector(WritingWindow.syncPDF(_:)), keyEquivalent: "j")
             .keyEquivalentModifierMask = [.command, .option]
+        dm.addItem(withTitle: "Project Chat", action: #selector(WritingWindow.openAssistant(_:)),
+                   keyEquivalent: "a").keyEquivalentModifierMask = [.command, .option]
+        dm.addItem(withTitle: "Edit Selection…", action: #selector(WritingWindow.selectionTools(_:)), keyEquivalent: "")
         dm.addItem(withTitle: "History", action: #selector(WritingWindow.openHistory(_:)), keyEquivalent: "")
         dm.addItem(withTitle: "Build Log", action: #selector(WritingWindow.showBuildLog(_:)), keyEquivalent: "")
         dm.addItem(.separator())
@@ -142,6 +196,11 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         win.submenu = wm
         wm.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         wm.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        wm.addItem(.separator())
+        wm.addItem(withTitle: "Show Previous Tab", action: #selector(NSWindow.selectPreviousTab(_:)),
+                   keyEquivalent: "[").keyEquivalentModifierMask = [.command, .shift]
+        wm.addItem(withTitle: "Show Next Tab", action: #selector(NSWindow.selectNextTab(_:)),
+                   keyEquivalent: "]").keyEquivalentModifierMask = [.command, .shift]
         NSApp.windowsMenu = wm
         let help = NSMenuItem()
         bar.addItem(help)
@@ -150,6 +209,7 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         hm.addItem(withTitle: "User Guide", action: #selector(guide), keyEquivalent: "?").target = self
         hm.addItem(withTitle: "Connect Codex", action: #selector(connectCodex), keyEquivalent: "").target = self
         NSApp.mainMenu = bar
+        NSApp.helpMenu = hm
     }
     func label(_ value: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSTextField {
         let l = NSTextField(labelWithString: value)
@@ -158,21 +218,19 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         return l
     }
     func updateRecentActions() {
-        let enabled = !busy && table.selectedRow >= 0 && table.selectedRow < recents.count
-        removeRecentButton.isEnabled = enabled
-        renameRecentButton.isEnabled = enabled
+        (window as? ProjectBrowser)?.newButton.isEnabled = !busy
+        (window as? ProjectBrowser)?.importButton.isEnabled = !busy
     }
     @objc func renameRecent(_ sender: Any?) {
-        let row = recentIndex(sender is NSMenuItem && table.clickedRow >= 0 ? table.clickedRow : table.selectedRow)
-        guard !busy, row >= 0, row < recents.count, let root = recents[row]["root"] as? String else { return }
+        guard !busy, let row = selectedProject(sender), let root = row["root"] as? String else { return }
         let alert = NSAlert()
-        alert.messageText = "Rename Project"
+        alert.messageText = "Edit Display Name"
         alert.informativeText =
             "Choose a display name for LaTeX Desk. The actual file and folder names will stay the same."
         alert.addButton(withTitle: "Rename")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Use Folder Name")
-        let field = NSTextField(string: recents[row]["name"] as? String ?? "")
+        let field = NSTextField(string: row["name"] as? String ?? "")
         field.frame = NSRect(x: 0, y: 0, width: 420, height: 26)
         field.placeholderString = "Project display name"
         field.setAccessibilityLabel("Project display name")
@@ -194,28 +252,11 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
                 return
             }
             self.call(["rename-recent", root, name]) { value in
-                if let rows = value as? [[String: Any]] {
-                    self.recents = rows
-                    self.reloadProjects(selecting: root)
-                }
                 self.finish()
                 if value != nil {
-                    self.status.stringValue = "Display name updated. Files and folders are unchanged."
+                    self.refreshRecents()
+                    self.status.stringValue = "Display name updated."
                 }
-            }
-        }
-    }
-    @objc func removeRecent(_ sender: Any?) {
-        let row = recentIndex(sender is NSMenuItem ? table.clickedRow : table.selectedRow)
-        guard !busy, row >= 0, row < recents.count, let root = recents[row]["root"] as? String else { return }
-        busy = true
-        updateRecentActions()
-        call(["remove-recent", root]) { value in
-            self.finish()
-            if let rows = value as? [[String: Any]] {
-                self.recents = rows
-                self.reloadProjects()
-                self.status.stringValue = "Removed from Recents. Project files are kept."
             }
         }
     }
@@ -224,35 +265,62 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
     @objc func newTex() { createDocument(project: false) }
     @objc func newProject() { createDocument(project: true) }
     func createDocument(project: Bool) {
-        if busy { return }
-        let panel = NSSavePanel()
-        panel.title = project ? "New LaTeX Project" : "New LaTeX Document"
-        panel.prompt = "Create"
-        panel.nameFieldLabel = project ? "Project Name:" : "File Name:"
-        panel.nameFieldStringValue = project ? "Untitled Paper" : "Untitled.tex"
-        panel.canCreateDirectories = true
-        panel.message =
-            project
-            ? "Create a new folder with a ready-to-write main.tex."
-            : "Create a ready-to-write article in the selected folder."
-        if !project { panel.allowedContentTypes = [UTType(filenameExtension: "tex") ?? .data] }
-        let engine = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 230, height: 28))
+        guard !busy, let destination = libraryDestination() else { return }
+        let alert = NSAlert()
+        alert.messageText = project ? "New LaTeX Project" : "New LaTeX Document"
+        let file = project ? "main.tex" : "a matching .tex file"
+        alert.informativeText = "Create a folder with \(file) in “\(destination.lastPathComponent)”."
+        let form = NSView(frame: NSRect(x: 0, y: 0, width: 355, height: 68))
+        let field = NSTextField(frame: NSRect(x: 0, y: 40, width: 355, height: 26))
+        field.placeholderString = project ? "Project name" : "Document name"
+        field.setAccessibilityLabel(field.placeholderString)
+        field.stringValue = project ? "Untitled Paper" : "Untitled"
+        let caption = label("Engine", 13)
+        caption.frame = NSRect(x: 0, y: 5, width: 72, height: 20)
+        let engine = NSPopUpButton(frame: NSRect(x: 72, y: 0, width: 283, height: 28))
         engine.addItems(withTitles: ["pdfLaTeX", "XeLaTeX", "LuaLaTeX"])
-        let options = NSStackView(views: [label("Engine:", 13), engine])
-        options.spacing = 10
-        panel.accessoryView = options
-        panel.beginSheetModal(for: NSApp.keyWindow ?? window) { answer in
-            guard answer == .OK, let url = panel.url else { return }
+        engine.setAccessibilityLabel("LaTeX engine")
+        for view in [field, caption, engine] as [NSView] { form.addSubview(view) }
+        alert.accessoryView = form
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: NSApp.keyWindow ?? window) { answer in
+            guard answer == .alertFirstButtonReturn, !self.busy,
+                  let folder = self.libraryDestination(), folder == destination else { return }
+            var name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !project, name.lowercased().hasSuffix(".tex") {
+                name = name.dropLast(4).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let reserved = ["build", "dist", "output", "node_modules", "__MACOSX"]
+            guard !name.isEmpty, !name.hasPrefix("."), !reserved.contains(name),
+                  !name.contains("/"), !name.contains("\\"), !name.contains(":"),
+                  name.rangeOfCharacter(from: .controlCharacters) == nil,
+                  name.utf8.count <= (project ? 255 : 251) else {
+                self.failure("Use a short, visible name without a path, control characters or a reserved build folder name.")
+                return
+            }
+            let target = folder.appendingPathComponent(name, isDirectory: true)
+            guard !FileManager.default.fileExists(atPath: target.path) else {
+                self.failure("“\(name)” already exists. Choose another name.")
+                return
+            }
+            let url = project ? target : folder.appendingPathComponent(name + ".tex", isDirectory: false)
             self.busy = true
             self.status.stringValue = "Creating document…"
             self.progress.startAnimation(nil)
             self.call([
-                "create", project ? "project" : "tex", url.path,
+                "create", project ? "project" : "article", url.path,
                 ["pdflatex", "xelatex", "lualatex"][engine.indexOfSelectedItem],
             ]) { value in
                 self.finish()
                 if let created = value as? [String: Any], let file = created["file"] as? String {
+                    self.resetLibraryFilters()
+                    if folder.path != self.libraryRoot.path { (self.window as? ProjectBrowser)?.folder = folder }
                     self.openPath(file)
+                    // Index even if the user cancels the trust dialog. Starting
+                    // the open first keeps it from invalidating this refresh.
+                    self.refreshRecents()
                 }
             }
         }
@@ -270,21 +338,108 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
             if result == .OK, let url = panel.url { self.openPath(url.path) }
         }
     }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if !busy, let browser = window as? ProjectBrowser, browser.libraryIssue != nil,
+            browser.attachedSheet == nil { refreshRecents() }
+    }
+
+    @objc func reconnectLibrary() {
+        guard !busy, window.attachedSheet == nil else { return }
+        let root = libraryRoot
+        if (try? libraryTree().checked([])) != nil { refreshRecents(); return }
+        reopenDirectory(root, library: true) {
+            guard root == self.libraryRoot else { return }
+            self.refreshRecents()
+        }
+    }
+
+    // Reopening a known folder is independent of changing the library path.
+    // Use a native picker so users can grant access to just this directory.
+    private func reopenDirectory(_ directory: URL, library: Bool, then: @escaping () -> Void) {
+        guard window.attachedSheet == nil else { return }
+        let panel = NSOpenPanel()
+        panel.title = library ? "Reconnect Library" : "Reopen Project Folder"
+        panel.prompt = library ? "Reconnect" : "Open Folder"
+        panel.message = "Select the original folder “" + directory.lastPathComponent
+            + "” to restore access. Your files will stay in place."
+        panel.directoryURL = directory
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.resolvesAliases = false
+        window.makeKeyAndOrderFront(nil)
+        panel.beginSheetModal(for: window) { response in
+            DispatchQueue.main.async {
+                guard response == .OK, let url = panel.url else { return }
+                guard url.standardizedFileURL.path == directory.standardizedFileURL.path else {
+                    self.failure("Select the original folder. No files were moved.\n\n" + directory.path)
+                    return
+                }
+                guard Self.directoryError(directory) == 0 else {
+                    self.failure("Check this folder and its permissions in System Settings → Privacy & Security → Files and Folders → LaTeX Desk.\n\n" + directory.path)
+                    return
+                }
+                then()
+            }
+        }
+    }
+    private static func directoryError(_ url: URL) -> Int32 {
+        let fd = Darwin.open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        if fd < 0 { return errno }
+        Darwin.close(fd)
+        return 0
+    }
+
     func refreshRecents() {
-        call(["recents"]) { value in
-            self.recents = value as? [[String: Any]] ?? []
+        libraryRevision += 1
+        let revision = libraryRevision
+        guard !movingProject, let browser = window as? ProjectBrowser else { return }
+        guard (try? libraryTree().checked([])) != nil else {
+            let code = Self.directoryError(libraryRoot)
+            browser.libraryIssue = (code == EPERM || code == EACCES)
+                ? "Allow access to your library" : "Library unavailable"
+            recents = []
+            reloadProjects()
+            return
+        }
+        libraryIndexing.enter()
+        call(["library-index", libraryRoot.path], onAccessDenied: {
+            guard revision == self.libraryRevision else { return }
+            browser.libraryIssue = "Allow access to your library"
+            self.recents = []
             self.reloadProjects()
+        }) { value in
+            defer { self.libraryIndexing.leave() }
+            guard revision == self.libraryRevision, let rows = value as? [Payload] else { return }
+            browser.libraryIssue = nil
+            self.recents = rows.filter { $0["inLibrary"] as? Bool == true }
+            self.reloadProjects()
+            self.selectRevealedProject()
         }
     }
     func openPath(
         _ input: String, preferredRoot: String? = nil, rememberedMode: String? = nil,
-        rememberedConfig: String? = nil
+        rememberedConfig: String? = nil, projectSource: String? = nil, retriedAccess: Bool = false
     ) {
         if busy { return }
+        let sourceURL = URL(fileURLWithPath: input)
+        let folder = sourceURL.hasDirectoryPath ? sourceURL : sourceURL.deletingLastPathComponent()
+        func askToReopen() {
+            guard !retriedAccess else {
+                self.failure("Check folder permissions in System Settings → Privacy & Security → Files and Folders → LaTeX Desk.\n\n" + folder.path)
+                return
+            }
+            self.reopenDirectory(folder, library: false) {
+                self.openPath(input, preferredRoot: preferredRoot, rememberedMode: rememberedMode,
+                              rememberedConfig: rememberedConfig, projectSource: projectSource, retriedAccess: true)
+            }
+        }
+        let code = Self.directoryError(folder)
+        if code == EPERM || code == EACCES { askToReopen(); return }
         busy = true
         status.stringValue = "Checking project…"
         progress.startAnimation(nil)
-        call(["inspect", input]) { value in
+        call(["inspect", input], onAccessDenied: { DispatchQueue.main.async { askToReopen() } }) { value in
             guard let info = value as? [String: Any], let candidates = info["candidates"] as? [String],
                 !candidates.isEmpty
             else {
@@ -292,6 +447,11 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
                 return
             }
             let rememberedRoot = preferredRoot != nil && candidates.contains(preferredRoot!)
+            if preferredRoot != nil && !rememberedRoot {
+                self.finish()
+                self.failure("The saved main file has moved or changed. Choose its new location with Open .tex…")
+                return
+            }
             var root = rememberedRoot ? preferredRoot! : candidates[0]
             let reuse = rememberedConfig != nil && rememberedConfig == info["configurationKey"] as? String
             if candidates.count > 1 && !rememberedRoot {
@@ -313,8 +473,8 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
             if let paper = self.documents[root] {
                 self.legacyMode.state = .off
                 self.finish()
+                if let editor = paper.ui.window { self.activateEditor(editor) }
                 paper.reopen(requested: info["requested"] as? String)
-                self.window.orderOut(nil)
                 return
             }
             let configs = info["configs"] as? [String] ?? []
@@ -333,7 +493,7 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
                 let answer = alert.runModal()
                 if answer == .alertFirstButtonReturn {
                     self.finish()
-                    self.openPath(other[popup.indexOfSelectedItem], preferredRoot: root)
+                    self.openPath(other[popup.indexOfSelectedItem], preferredRoot: root, projectSource: projectSource)
                     return
                 }
                 if answer == .alertThirdButtonReturn {
@@ -388,9 +548,19 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
                     }
                     do {
                         let paper = try Manuscript(app: self, payload: payload)
+                        paper.ui.libraryActionTitle = self.libraryActionTitle(for: root)
+                        paper.ui.onLibrary = { [weak self, weak paper] in
+                            guard let self, let paper, self.documents[root] === paper else { return }
+                            self.manageOpenProject(paper.info)
+                        }
+                        paper.ui.onProjectFiles = { [weak self, weak paper] in
+                            guard let self, let paper, let host = paper.ui.window, paper.save() else { return }
+                            self.browseFiles(on: host, directory: paper.info.project, root: paper.info.root)
+                        }
                         self.documents[root] = paper
+                        self.attachManuscript(paper)
                         paper.start()
-                        self.window.orderOut(nil)
+                        if let projectSource { paper.openProjectSource(projectSource) }
                     } catch { self.failure(error.localizedDescription) }
                 }
             }
@@ -400,7 +570,7 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         busy = false
         updateRecentActions()
         progress.stopAnimation(nil)
-        status.stringValue = "Local writing · Local compilation"
+        status.stringValue = ""
     }
     func failure(_ message: String, url: String? = nil) {
         if ProcessInfo.processInfo.environment["LATEX_DESK_HOME"] != nil {
@@ -417,7 +587,10 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
             NSWorkspace.shared.open(URL(string: link)!)
         }
     }
-    @objc func guide() { NSWorkspace.shared.open(URL(fileURLWithPath: resources + "/USER_GUIDE.html")) }
+    @objc func guide() {
+        if userGuide == nil { userGuide = WritingGuide(resources: resources) }
+        userGuide?.present()
+    }
     @objc func about() {
         let a = NSAlert()
         a.messageText = "LaTeX Desk " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
@@ -430,6 +603,16 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
 @main
 enum LaTeXDeskMain {
     static func main() {
+        if CommandLine.arguments.dropFirst().contains("--configure-custom-api") {
+            let result: WritingAISettings.Provisioning = CommandLine.arguments.count == 2
+                ? WritingAISettings.configureCustomAPI(from: .standardInput) : .invalid
+            if result == .configured || result == .existing {
+                print(result.rawValue)
+                return
+            }
+            fputs(result.rawValue + "\n", stderr)
+            exit(1)
+        }
         let app = NSApplication.shared
         let delegate = DeskApp()
         app.delegate = delegate

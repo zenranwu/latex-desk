@@ -3,6 +3,8 @@ import Cocoa
 struct Project: Decodable {
     let id, name, root, project, master, selected, manifestFile, session, preview, final: String
     let files: [String]
+    var stableId: String? = nil
+    var previousRoots: [String]? = nil
     var access: URL { URL(fileURLWithPath: session).appendingPathComponent("mcp-access") }
     var position: URL { URL(fileURLWithPath: session).appendingPathComponent("editor-position.plist") }
 
@@ -48,11 +50,17 @@ final class Manuscript {
     var files: [String]
     var current: String
     var saved: String
+    private var saveTimer: Timer?
+    private var saveIssue: String?
     var dirty: Bool { !ui.editor.string.utf8.elementsEqual(saved.utf8) }
     var lastFocused = Date().timeIntervalSince1970
     var documentId = ""
     var history: DeskHistory?
+    var assistant: ManuscriptAssistant?
+    var chat: ManuscriptChat?
+    private var navigator: ManuscriptNavigator?
     var buildResult: Payload = [:]
+    private(set) var buildNumber = 0
     var building = false
     var pending = false
     var outdated = true
@@ -72,7 +80,7 @@ final class Manuscript {
         current = initial
         saved = try p.read(initial)
         worker = try ManuscriptRuntime(app: app, manifest: p.manifestFile)
-        ui = WritingWindow(title: p.name + "  —  " + p.master, root: p.root)
+        ui = WritingWindow(project: p)
         let cursor = initial == restore ? position?["offset"] as? Int ?? 0 : 0
         ui.setFiles(files, selected: current)
         ui.setSource(saved, selection: NSRange(location: max(0, min(cursor, saved.utf16.count)), length: 0))
@@ -81,7 +89,8 @@ final class Manuscript {
     func start() {
         worker.receive = { [weak self] in self?.receive($0) }
         ui.onFile = { [weak self] in self?.selectFile($0) }
-        ui.onChange = { [weak self] in self?.update() }
+        ui.onShowInFinder = { [weak self] in self?.showInFinder($0) }
+        ui.onChange = { [weak self] in self?.sourceChanged() }
         ui.onSave = { [weak self] in self?.saveAndBuild() }
         ui.onBuild = { [weak self] in
             guard let self else { return }
@@ -93,12 +102,23 @@ final class Manuscript {
             }
         }
         ui.onLog = { [weak self] in self?.showLog() }
-        ui.onHistory = { [weak self] in
-            guard let self else { return }
-            if self.history == nil {
-                self.history = DeskHistory(app: self.app, projectPath: self.info.manifestFile)
-            }
-            self.history?.showWindow(nil)
+        ui.onNavigate = { [weak self] search in
+            guard let self, self.save() else { return }
+            if self.navigator == nil { self.navigator = ManuscriptNavigator(paper: self) }
+            self.navigator?.show(search: search)
+        }
+        ui.onWordCount = { [weak self] in
+            guard let self, self.save() else { return }
+            self.showWordCount()
+        }
+        ui.onHistory = { [weak self] in self?.toggleHistory() }
+        ui.onAssistant = { [weak self] in self?.toggleChat() }
+        ui.onSelectionTools = { [weak self] in self?.toggleAssistant() }
+        ui.onSelectionChange = { [weak self] in self?.chat?.selectionChanged() }
+        ui.onHistoryFind = { [weak self] in
+            guard let history = self?.history, history.isPresented else { return false }
+            history.findInSource(nil)
+            return true
         }
         ui.onSync = { [weak self] in self?.forward() }
         ui.onReverse = { [weak self] in self?.reverse(page: $0, x: $1, y: $2) }
@@ -116,7 +136,8 @@ final class Manuscript {
                 return
             }
             let reference =
-                "LaTeX Desk · " + self.info.name + " · " + self.current + " · documentId=" + self.documentId
+                "LaTeX Desk · " + self.info.name + " · " + self.current
+                + " · projectId=" + (self.info.stableId ?? self.info.id) + " · documentId=" + self.documentId
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(reference, forType: .string)
         }
@@ -138,11 +159,53 @@ final class Manuscript {
         }
     }
 
+    // Resolve at click time. Switching chapters must not change the master PDF,
+    // and a missing final PDF must never silently select the preview in output/.
+    func finderURL(_ location: WritingLocation) throws -> URL {
+        switch location {
+        case .source:
+            return try info.url(current)
+        case .pdf:
+            let attrs = try? FileManager.default.attributesOfItem(atPath: info.final)
+            guard attrs?[.type] as? FileAttributeType == .typeRegular else {
+                throw DeskError("No finished PDF at this location. Build the manuscript first (⌥⌘B).\n\n" + info.final)
+            }
+            return URL(fileURLWithPath: info.final, isDirectory: false)
+        case .project, .data:
+            let path = location == .project ? info.project : info.session
+            var folder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &folder), folder.boolValue else {
+                throw DeskError("This folder is no longer available.\n\n" + path)
+            }
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+    }
+
+    private func showInFinder(_ location: WritingLocation) {
+        do {
+            let url = try finderURL(location)
+            if url.hasDirectoryPath {
+                guard NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path) else {
+                    throw DeskError("Finder could not open this folder.\n\n" + url.path)
+                }
+            } else {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        } catch {
+            app.failure(error.localizedDescription)
+        }
+    }
+
     func close() {
         guard !closed else { return }
         closed = true
+        cancelAutosave()
         documentId = ""
         worker.close()
+        navigator?.close()
+        chat?.stop()
+        chat = nil
+        assistant?.dismiss()
         history?.close()
         let position: NSDictionary = ["path": current, "offset": ui.editor.selectedRange().location]
         position.write(to: info.position, atomically: true)
@@ -152,10 +215,13 @@ final class Manuscript {
 
     func confirmClose() -> Bool {
         guard dirty else { return true }
+        // A document switch can arrive before the one-second timer fires.
+        if save(automatically: true) { return true }
         ui.window?.makeKeyAndOrderFront(nil)
         let alert = NSAlert()
         alert.messageText = "Save changes to “" + current + "”?"
-        alert.informativeText = "Unsaved edits will be lost if you discard them."
+        alert.informativeText = (saveIssue ?? "Finish typing before switching files.")
+            + "\n\nUnsaved edits will be lost if you discard them."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Discard Changes")
@@ -174,10 +240,23 @@ final class Manuscript {
         }
     }
 
+    func openProjectSource(_ path: String) {
+        let base = info.project + "/"
+        guard path.hasPrefix(base) else { return }
+        let file = String(path.dropFirst(base.count))
+        do {
+            _ = try info.url(file)
+            if !files.contains(file) { files.append(file) }
+            if current != file { selectFile(file) }
+        } catch { app.failure(error.localizedDescription) }
+    }
+
     func reveal(_ file: String, line: Int, column: Int = 1, length: Int = 0) throws {
+        if history?.isPresented == true { history?.close() }
         if current != file {
             let source = try info.read(file)
             current = file
+            chat?.refresh()
             saved = source
             ui.setSource(source, selection: NSRange(location: 0, length: 0))
             ui.setFiles(files, selected: file)
@@ -246,11 +325,35 @@ final class Manuscript {
         worker.send(["type": "files"])
     }
 
-    func save() -> Bool {
+    private func cancelAutosave() {
+        saveTimer?.invalidate()
+        saveTimer = nil
+    }
+
+    private func sourceChanged() {
+        cancelAutosave()
+        update()
+        guard dirty, !closed, saveIssue == nil else { return }
+        let file = current
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] timer in
+            guard let self, !self.closed, self.saveTimer === timer, self.current == file else { return }
+            // Marked text is still owned by the input method, e.g. a Chinese candidate.
+            if self.ui.editor.hasMarkedText() {
+                self.sourceChanged()
+            } else {
+                _ = self.save(automatically: true)
+            }
+        }
+    }
+
+    func save(automatically: Bool = false) -> Bool {
+        guard !ui.editor.hasMarkedText() else { return false }
+        cancelAutosave()
         do {
             if dirty {
                 let text = ui.editor.string
-                try store(text, file: current, expected: saved, reason: "Saved " + current)
+                let reason = automatically ? "Autosaved " : "Saved "
+                try store(text, file: current, expected: saved, reason: reason + current)
                 saved = text
                 update()
             } else {
@@ -258,7 +361,11 @@ final class Manuscript {
             }
             return true
         } catch {
-            app.failure(error.localizedDescription)
+            // Never interrupt typing with a repeating modal or replace the on-disk
+            // version after a conflict. Keep the buffer available for recovery.
+            saveIssue = error.localizedDescription
+            update()
+            if !automatically { app.failure(error.localizedDescription) }
             return false
         }
     }
@@ -267,16 +374,17 @@ final class Manuscript {
         if save() { build() }
     }
 
-    func build() {
+    func build(forChat: Bool = false) {
         if building {
             pending = true
             return
         }
+        buildNumber += 1
         building = true
         outdated = false
         buildResult = [:]
         update()
-        worker.send(["type": "build"])
+        worker.send(["type": "build", "assistant": forChat])
     }
 
     var state: String {
@@ -288,7 +396,11 @@ final class Manuscript {
     }
 
     func update() {
-        ui.setDirty(dirty)
+        if !dirty {
+            cancelAutosave()
+            saveIssue = nil
+        }
+        ui.setDirty(dirty, issue: saveIssue)
         let label =
             [
                 "building": "Building…", "success": "PDF up to date", "failed": "Build failed",
@@ -314,6 +426,7 @@ final class Manuscript {
             } else {
                 update()
             }
+            chat?.buildFinished()
         case "files":
             if event["external"] as? Bool == true {
                 outdated = true
@@ -335,6 +448,7 @@ final class Manuscript {
             worker.close()
             disconnected = true
             building = false
+            chat?.buildFinished()
             documentId = ""
             ui.mcpEnabled = false
             update()

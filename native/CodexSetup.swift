@@ -28,7 +28,7 @@ struct CodexSetup {
             && !directory.boolValue && files.isExecutableFile(atPath: path)
     }
 
-    private static func cli() throws -> String {
+    static func cli() throws -> String {
         let home = NSHomeDirectory()
         var locations: [String] = []
         for applications in ["/Applications", home + "/Applications"] {

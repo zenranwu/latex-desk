@@ -41,10 +41,26 @@ async function main(){
  if(action==='check') return core.dependencies();
  if(action==='inspect') return core.inspect(args[0]);
  if(action==='create') return require('./create.cjs').create(args[0],args[1],args[2]);
- if(action==='trust-status') {try{const m=JSON.parse(core.read(path.join(core.HOME,'projects',core.hash(fs.realpathSync(args[0])),'project.json')));return m.approved===true&&(!args[1]||args[1]===m.configurationKey);}catch{return false;}}
+ if(action==='trust-status') {
+   try {
+     const root=fs.realpathSync(args[0]);
+     const m=JSON.parse(core.read(path.join(core.HOME,'projects',core.hash(root),'project.json')));
+     return m.root===root && m.approved===true && (!args[1] || args[1]===m.configurationKey);
+   } catch {return false;}
+ }
  if(action==='recents') return core.recentProjects();
+ if(action==='library-index') return core.libraryIndex(args[0]);
+ if(action==='forget-recent') return core.forgetRecent(args[0]);
  if(action==='rename-recent') return core.renameRecent(args[0],args[1]);
  if(action==='remove-recent') {core.removeRecent(args[0]);return core.recentProjects();}
+ if(action==='favorite-project') return core.favoriteProject(...args);
+ if(action==='group-project') return core.groupProject(...args);
+ if(action==='rename-group') return core.renameGroup(...args);
+ if(action==='add-to-library') return core.addToLibrary(args);
+ if(action==='add-folders-to-library') return core.addFoldersToLibrary(args);
+ if(action==='relocate-project') return core.relocateProject(...args);
+ if(action==='register-copy') return core.registerCopy(...args);
+ if(action==='relocate-library') return core.relocateLibrary(...args);
  if(action==='launch'||action==='prepare') {
   const [input,root,mode,resources]=args, info=core.inspect(input);
   const m=core.setup(info,root,mode,resources),extensions=provision(resources);

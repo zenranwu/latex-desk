@@ -1,13 +1,40 @@
 import Cocoa
 import PDFKit
-import CryptoKit
+
+enum WritingLocation { case source, pdf, project, data }
 
 final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDelegate, NSSplitViewDelegate {
     var onFile: ((String) -> Void)?
+    var onNavigate: ((Bool) -> Void)?
+    var onWordCount: (() -> Void)?
+    var onProjectFiles: (() -> Void)?
+    var onShowInFinder: ((WritingLocation) -> Void)?
     var onChange: (() -> Void)?
     var onSave: (() -> Void)?
     var onBuild: (() -> Void)?
     var onHistory: (() -> Void)?
+    var onAssistant: (() -> Void)?
+    var onSelectionTools: (() -> Void)?
+    var onSelectionChange: (() -> Void)?
+    var onLibrary: (() -> Void)?
+    var libraryActionTitle = "Add to Library…" {
+        didSet { refreshLibraryAction() }
+    }
+    private lazy var libraryButton = icon("books.vertical", libraryActionTitle, #selector(showInLibrary(_:)))
+    private func refreshLibraryAction() {
+        libraryButton.toolTip = libraryActionTitle
+        libraryButton.setAccessibilityLabel(libraryActionTitle)
+        let symbol = libraryActionTitle.hasPrefix("Add") ? "folder.badge.plus" : "books.vertical"
+        libraryButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        files.menu?.item(withTag: 2)?.title = libraryActionTitle
+        fitSourceTools()
+    }
+    var onHistoryFind: (() -> Bool)?
+    private(set) var assistantContainer = NSView()
+    private(set) var assistantVisible = false
+    private var syncButton: NSButton!
+    private var historyButton: NSButton!
+    private var assistantButton: NSButton!
     var onSync: (() -> Void)?
     var onReverse: ((Int, Double, Double) -> Void)?
     var onMCP: ((Bool) -> Void)?
@@ -25,6 +52,11 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
     private let source = WritingSource()
     var editor: NSTextView { source }
     private let files = NSPopUpButton()
+    private let sourceDirectory: URL
+    private lazy var sourceFolder = folderButton(
+        "Show Source in Finder", #selector(showSourceInFinder(_:)), id: "showSourceInFinder")
+    private lazy var pdfFolder = folderButton(
+        "Show PDF in Finder", #selector(showPDFInFinder(_:)), id: "showPDFInFinder")
     private let split = NSSplitView()
     private let pdf = PDFView()
     private let pageNumber = NSTextField(string: "1")
@@ -55,27 +87,31 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         }
     }
 
-    init(title: String, root: String) {
-        key = "Desk." + SHA256.hash(data: Data(root.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
-        let size = NSSize(width: min(1480, max(850, screen.width - 76)),
-                          height: min(1060, max(480, screen.height - 86)))
-        let frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                              backing: .buffered, defer: false)
+    init(project: Project) {
+        let root = project.root
+        sourceDirectory = URL(fileURLWithPath: project.project, isDirectory: true)
+        key = "Desk." + (project.stableId ?? project.id)
+        // Start each new manuscript in the usable desktop area. Include the
+        // title bar in the frame and keep the divider's own saved position.
+        let screen = NSApp.keyWindow?.screen ?? NSScreen.main
+        let frame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let content = NSWindow.contentRect(forFrameRect: frame, styleMask: style)
+        let window = NSWindow(contentRect: content, styleMask: style, backing: .buffered, defer: false)
         super.init(window: window)
+        shouldCascadeWindows = false
         window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
+        window.tabbingMode = .automatic
         window.appearance = NSAppearance(named: .aqua)
         window.titlebarAppearsTransparent = true
         window.backgroundColor = Self.paper
-        window.title = title
+        window.title = project.name + "  —  " + project.master
         window.representedURL = URL(fileURLWithPath: root)
-        window.contentMinSize = NSSize(width: 850, height: 440)
-        window.center()
-        window.setFrameAutosaveName(key + ".window")
+        window.contentMinSize = NSSize(width: min(850, content.width), height: min(440, content.height))
+        window.setFrame(frame, display: false)
         window.delegate = self
         configure(window.contentView!)
+        pdfFolder.toolTip = "Show PDF in Finder (⇧⌘R)\n" + project.final
         window.initialFirstResponder = editor
         window.makeFirstResponder(editor)
 
@@ -87,11 +123,12 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         // just double-clicks inside a page, leaving scroll, select, copy and links native.
         doubleClick = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             guard let self, event.window === self.window, event.clickCount == 2,
+                  !self.assistantVisible, !self.pdf.isHiddenOrHasHiddenAncestor,
                   self.reverse(at: event.locationInWindow) else { return event }
             return nil
         }
     }
-    required init?(coder: NSCoder) { fatalError("Use init(title:root:)") }
+    required init?(coder: NSCoder) { fatalError("Use init(project:)") }
     deinit {
         if let doubleClick { NSEvent.removeMonitor(doubleClick) }
         NotificationCenter.default.removeObserver(self)
@@ -117,6 +154,13 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         button.setAccessibilityLabel(title.isEmpty ? help : title)
         button.widthAnchor.constraint(greaterThanOrEqualToConstant: 25).isActive = true
         button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        return button
+    }
+
+    private func folderButton(_ label: String, _ action: Selector, id: String) -> NSButton {
+        let button = icon("folder", label, action)
+        button.identifier = NSUserInterfaceItemIdentifier(id)
+        button.contentTintColor = Self.teal
         return button
     }
 
@@ -154,6 +198,7 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
     private func configure(_ content: NSView) {
         let left = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 600))
         let right = NSView(frame: left.frame)
+        assistantContainer = right
         let scroll = NSScrollView(frame: left.frame)
         source.install(in: scroll)
         editor.delegate = self
@@ -166,12 +211,19 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         files.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         files.setContentHuggingPriority(.defaultLow, for: .horizontal)
         files.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+        syncButton = icon("scope", "Show in PDF (⌥⌘J)", #selector(syncPDF(_:)), title: "Show in PDF")
+        historyButton = icon("clock.arrow.circlepath", "History", #selector(openHistory(_:)), title: "History")
+        assistantButton = icon("sparkles", "Project chat and selection tools (⌥⌘A)", #selector(openAssistant(_:)), title: "AI")
+        assistantButton.contentTintColor = Self.teal
+        assistantButton.setAccessibilityLabel("AI writing assistant")
         let sourceHeader = row([
-            files, NSView(),
+            sourceFolder, files, libraryButton,
+            icon("list.bullet.indent", "Outline and manuscript search (⌥⌘O)", #selector(outline(_:))),
             icon("magnifyingglass", "Find in source (⌘F)", #selector(findInSource(_:))),
-            icon("clock.arrow.circlepath", "Source history", #selector(openHistory(_:)), title: "History"),
-            icon("scope", "Show in PDF (⌥⌘J)", #selector(syncPDF(_:)), title: "Show in PDF")
+            historyButton, assistantButton, syncButton
         ])
+        refreshLibraryAction()
+        sourceHeader.spacing = 5
         fill(left, [sourceHeader, line(), scroll])
         configurePreview(right)
         split.isVertical = true
@@ -183,7 +235,44 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         split.autosaveName = key + ".split"
         fill(content, [split, line(), footer()])
         content.layoutSubtreeIfNeeded()
+        fitSourceTools()
         updatePreview()
+    }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) { fitSourceTools() }
+
+    private func fitSourceTools() {
+        guard let width = split.arrangedSubviews.first?.bounds.width, let syncButton, let historyButton else { return }
+        func adapt(_ button: NSButton, _ text: String, _ show: Bool) {
+            let title = show ? text : ""
+            if button.title == title { return }
+            button.title = title
+            button.imagePosition = show ? .imageLeading : .imageOnly
+        }
+        adapt(syncButton, "Show in PDF", width >= 555)
+        adapt(historyButton, "History", width >= 426)
+        adapt(libraryButton, libraryActionTitle.replacingOccurrences(of: "…", with: ""), width >= 655)
+    }
+
+    func showAssistant(_ panel: NSView?) {
+        assistantVisible = panel != nil
+        assistantButton.state = assistantVisible ? .on : .off
+        for child in assistantContainer.subviews { child.isHidden = assistantVisible }
+        emptyPreview.isHidden = assistantVisible || (pdf.document?.pageCount ?? 0) > 0
+        if let panel {
+            panel.translatesAutoresizingMaskIntoConstraints = false
+            assistantContainer.addSubview(panel)
+            panel.isHidden = false
+            NSLayoutConstraint.activate([
+                panel.leadingAnchor.constraint(equalTo: assistantContainer.leadingAnchor),
+                panel.trailingAnchor.constraint(equalTo: assistantContainer.trailingAnchor),
+                panel.topAnchor.constraint(equalTo: assistantContainer.topAnchor),
+                panel.bottomAnchor.constraint(equalTo: assistantContainer.bottomAnchor)
+            ])
+        } else {
+            updatePreview()
+            window?.makeFirstResponder(editor)
+        }
     }
 
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat,
@@ -203,8 +292,7 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
             label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         }
         position.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        saveState.isHidden = true
-        saveState.textColor = NSColor(srgbRed: 0.64, green: 0.32, blue: 0.07, alpha: 1)
+        setDirty(false)
         build.target = self
         build.action = #selector(buildPDF(_:))
         build.isBordered = false
@@ -217,7 +305,7 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         progress.isDisplayedWhenStopped = false
         setStatus("Build PDF", detail: "", busy: false, failed: false)
         let log = icon("list.bullet.rectangle", "Build log and problems", #selector(showBuildLog(_:)), title: "Log")
-        let save = icon("square.and.arrow.down", "Save and build (⌘S)", #selector(saveDocument(_:)), title: "Save")
+        let save = icon("square.and.arrow.down", "Save and build (⌘S)", #selector(saveDocument(_:)), title: "Save & Build")
         let leading = NSView(), trailing = NSView()
         let controls = row([save, saveState, position, leading, progress, build, log, trailing, accessLabel, access])
         leading.widthAnchor.constraint(equalTo: trailing.widthAnchor).isActive = true
@@ -236,10 +324,31 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
             item.toolTip = path
             files.menu?.addItem(item)
         }
+        files.menu?.addItem(.separator())
+        let project = NSMenuItem(title: "Project Files…", action: nil, keyEquivalent: "")
+        project.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        project.tag = 1
+        files.menu?.addItem(project)
+        let library = NSMenuItem(title: libraryActionTitle, action: nil, keyEquivalent: "")
+        library.image = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: nil)
+        library.tag = 2
+        files.menu?.addItem(library)
         files.selectItem(withTitle: selected)
-        files.toolTip = selected
+        let path = sourceDirectory.appendingPathComponent(selected, isDirectory: false).path
+        files.toolTip = path
+        sourceFolder.toolTip = "Show Source in Finder (⌘R)\n" + path
     }
     @objc private func sourceChanged() {
+        if files.selectedItem?.tag == 2 {
+            files.selectItem(withTitle: selectedFile)
+            onLibrary?()
+            return
+        }
+        if files.selectedItem?.tag == 1 {
+            files.selectItem(withTitle: selectedFile)
+            onProjectFiles?()
+            return
+        }
         guard let path = files.titleOfSelectedItem, path != selectedFile else { return }
         files.selectItem(withTitle: selectedFile) // A prompt to save might be cancelled.
         onFile?(path)
@@ -256,22 +365,36 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         editor.scrollRangeToVisible(safe)
         loading = false
         updatePosition()
+        onSelectionChange?()
     }
     func textDidChange(_ notification: Notification) {
         guard !loading else { return }
         source.updateSyntax()
         updatePosition()
+        onSelectionChange?()
         onChange?()
     }
-    func textViewDidChangeSelection(_ notification: Notification) { if !loading { updatePosition() } }
+    func textViewDidChangeSelection(_ notification: Notification) {
+        guard !loading else { return }
+        updatePosition()
+        onSelectionChange?()
+    }
     private func updatePosition() {
         let here = source.position(at: editor.selectedRange().location)
         position.stringValue = "Ln \(here.line), Col \(here.column)"
         editor.enclosingScrollView?.verticalRulerView?.needsDisplay = true
     }
-    func setDirty(_ dirty: Bool) {
+    func setDirty(_ dirty: Bool, issue: String? = nil) {
         window?.isDocumentEdited = dirty
-        saveState.isHidden = !dirty
+        if let issue {
+            saveState.stringValue = "Autosave paused"
+            saveState.textColor = .systemRed
+            saveState.toolTip = issue + "\nYour edits are still in this window. Press ⌘S to retry."
+        } else {
+            saveState.stringValue = dirty ? "Unsaved" : "Saved"
+            saveState.textColor = dirty ? NSColor(srgbRed: 0.64, green: 0.32, blue: 0.07, alpha: 1) : Self.teal
+            saveState.toolTip = "Source edits save automatically after one second. Press ⌘S to build the PDF."
+        }
     }
     func setStatus(_ text: String, detail: String, busy: Bool, failed: Bool) {
         let symbol = failed ? "exclamationmark.triangle.fill" :
@@ -287,16 +410,28 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
     }
 
     @objc func copyMCPReference(_ sender: Any?) { onCopyReference?() }
+    @objc func showSourceInFinder(_ sender: Any?) { onShowInFinder?(.source) }
+    @objc func showPDFInFinder(_ sender: Any?) { onShowInFinder?(.pdf) }
+    @objc func openProjectFolder(_ sender: Any?) { onShowInFinder?(.project) }
+    @objc func openProjectDataFolder(_ sender: Any?) { onShowInFinder?(.data) }
     @objc func saveDocument(_ sender: Any?) { onSave?() }
     @objc func buildPDF(_ sender: Any?) { onBuild?() }
     @objc func syncPDF(_ sender: Any?) { onSync?() }
     @objc func openHistory(_ sender: Any?) { onHistory?() }
+    @objc func showInLibrary(_ sender: Any?) { onLibrary?() }
+    @objc func selectionTools(_ sender: Any?) { onSelectionTools?() }
+    @objc func openAssistant(_ sender: Any?) { onAssistant?() }
     @objc func showBuildLog(_ sender: Any?) { onLog?() }
     @objc func chooseSource(_ sender: Any?) { files.performClick(sender) }
+    @objc func openFiles(_ sender: Any?) { onProjectFiles?() }
+    @objc func outline(_ sender: Any?) { onNavigate?(false) }
+    @objc func searchManuscript(_ sender: Any?) { onNavigate?(true) }
+    @objc func wordCount(_ sender: Any?) { onWordCount?() }
     @objc private func toggleMCP() { onMCP?(access.state == .on); access.state = mcpEnabled ? .on : .off }
     @objc func findInSource(_ sender: Any?) { find(.showFindInterface) }
     @objc func replaceInSource(_ sender: Any?) { find(.showReplaceInterface) }
     private func find(_ action: NSTextFinder.Action) {
+        if onHistoryFind?() == true { return }
         window?.makeFirstResponder(editor)
         let item = NSMenuItem()
         item.tag = action.rawValue
@@ -335,7 +470,7 @@ extension WritingWindow {
         pageControls.spacing = 6
         pageControls.edgeInsets = NSEdgeInsets(top: 0, left: 13, bottom: 0, right: 13)
         pageControls.heightAnchor.constraint(equalToConstant: 42).isActive = true
-        for control in [previous!, pageNumber, pageCount, next!, NSView(), smaller!, scale, larger!, fit] {
+        for control in [previous!, pageNumber, pageCount, next!, NSView(), smaller!, scale, larger!, fit, pdfFolder] {
             pageControls.addArrangedSubview(control)
         }
         fill(pane, [pageControls, line(), pdf])
@@ -393,8 +528,11 @@ extension WritingWindow {
         let count = pdf.document?.pageCount ?? 0
         let index = pdf.currentPage.flatMap { pdf.document?.index(for: $0) } ?? NSNotFound
         let current = index < count ? index + 1 : 0
-        emptyPreview.isHidden = count != 0
-        pageControls.arrangedSubviews.compactMap { $0 as? NSControl }.forEach { $0.isEnabled = count > 0 }
+        emptyPreview.isHidden = assistantVisible || count != 0
+        // Finder can locate an existing final PDF even while PDFKit has no preview.
+        for case let control as NSControl in pageControls.arrangedSubviews where control !== pdfFolder {
+            control.isEnabled = count > 0
+        }
         previous.isEnabled = current > 1
         next.isEnabled = current < count
         smaller.isEnabled = count > 0 && pdf.canZoomOut

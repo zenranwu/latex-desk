@@ -26,6 +26,16 @@ Start writing here.
 `;
 }
 function create(kind,target,engine) {
+  if(kind==='article') {
+    if(!path.isAbsolute(target||'')||path.extname(target).toLowerCase()!=='.tex')
+      throw Error('Choose a new .tex file name.');
+    const name=path.parse(target).name;
+    if(!name||name.startsWith('.')) throw Error('Choose a visible project name.');
+    const folder=path.join(path.dirname(target),name);
+    fs.mkdirSync(folder);
+    try {return create('tex',path.join(folder,path.basename(target)),engine);}
+    catch(e){try{fs.rmdirSync(folder);}catch{};throw e;}
+  }
   if(!['project','tex'].includes(kind)||!path.isAbsolute(target||'')) throw Error('Choose a location for the new document.');
   target=path.resolve(target);
   if(kind==='tex'&&path.extname(target).toLowerCase()!=='.tex') throw Error('The new document must have a .tex filename.');

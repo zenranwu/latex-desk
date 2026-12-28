@@ -133,6 +133,10 @@ async function run(projectPath, action, ...args) {
     case 'versions':
       return (await store.list()).map(({id, created, reason, label, changed}) =>
         ({id, created, reason, label, count: changed.length}));
+    case 'timeline':
+      return require('./history-timeline.cjs').timeline(store);
+    case 'inline':
+      return require('./history-timeline.cjs').inline(store, ...args);
     case 'name': {
       const [name, version] = args;
       if ((!version && !name.trim()) || name.trim().length > 120 || /[\x00-\x1f\x7f]/.test(name)) {

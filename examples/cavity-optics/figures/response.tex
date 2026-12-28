@@ -1,0 +1,20 @@
+\begin{tikzpicture}[x=1.05cm,y=2.6cm,font=\small\sffamily,text=slate]
+  \def\shiftMHz{1.4}
+  \foreach \v in {0,.5,1}
+    \draw[gridline] (-5,\v) -- (5,\v);
+  \foreach \u in {-4,-2,0,2,4} {
+     \draw[gridline] (\u,0) -- (\u,1);
+     \node[below] at (\u,0) {$\u$};}
+  \foreach \v/\lbl in {0/0,.5/0.5,1/1}
+    \node[left] at (-5,\v) {$\lbl$};
+  \draw[slate] (-5,1.05) -- (-5,0) -- (5,0);
+  \node[rotate=90] at (-5.92,.5) {Transmission};
+  \node[below] at (0,-.16) {Detuning (MHz)};
+  \fill[aqua,opacity=.7] plot[domain=-5:5,samples=180] (\x,{1/(1+((\x+\shiftMHz)/0.72)^2)}) -- (5,0) -- (-5,0) -- cycle;
+  \draw[line width=1.65pt,plum,dashed] plot[smooth,domain=-5:5,samples=150] (\x,{1/(1+(\x/0.72)^2)});
+  \draw[line width=1.9pt,jade] plot[smooth,domain=-5:5,samples=150] (\x,{1/(1+((\x+\shiftMHz)/0.72)^2)});
+  \draw[line width=1.65pt,plum,dashed] (2.05,.89) -- (2.7,.89);
+  \node[right] at (2.75,.89) {Reference};
+  \draw[line width=1.9pt,jade] (2.05,.68) -- (2.7,.68);
+  \node[right] at (2.75,.68) {Tuned};
+\end{tikzpicture}

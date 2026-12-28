@@ -22,10 +22,18 @@ jobs:
           done
           for file in build.sh package-dmg.sh native/swiftc.sh runtime/latex-desk-mcp tests/*.sh; do bash -n "$file"; done
       - name: Check history comparison direction
-        run: node tests/history-direction.cjs
+        run: |
+          node tests/history-direction.cjs
+          node tests/history-timeline.cjs
       - name: Check word positioning
         run: node tests/word-sync.cjs
       - name: Check external PDF refresh
         run: node tests/pdf-refresh.cjs
       - name: Check MCP and manuscript boundaries
         run: node tests/mcp.cjs
+      - name: Check project library and batch import
+        run: |
+          node tests/library.cjs
+          node tests/library-storage.cjs
+          node tests/library-copy.cjs
+          node tests/relocate.cjs
