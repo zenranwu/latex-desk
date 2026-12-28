@@ -2,80 +2,61 @@
 
 <img src="docs/images/icon.png" alt="LaTeX Desk icon" width="112">
 
-可双击运行的 macOS 本地 LaTeX 写作应用。原生启动窗口 + 隔离的 VS Code + LaTeX Workshop，复用本机 MacTeX；不维护 VS Code 分叉。
+macOS 上的本地 LaTeX 写作工具。0.5.0 默认使用 AppKit 编辑源码、PDFKit 预览排版，写作和项目列表共用 LaTeX Desk 的菜单和 Dock 图标。可单独选择 VS Code 兼容模式。
 
-**[下载 macOS 安装包](https://github.com/zenranwu/latex-desk/releases/latest)** · [使用指南](docs/USER_GUIDE.html) · [反馈问题](https://github.com/zenranwu/latex-desk/issues) · [MIT 许可证](LICENSE)
+![左侧编辑源码，右侧查看排版，底部为编译状态和 MCP 开关](docs/images/writing.png)
 
-- 左侧源码、右侧 PDF，保存编译，支持源码与 PDF 双向定位。
-- 本地源码历史、命名版本和只读对比；删除红底、新增绿底，始终按旧版本 → 新版本比较。
-- 各主文件独立的窗口状态、编译缓存与信任设置，支持最近项目显示名。
-- 外部 PDF 保存后自动刷新预览，兼容 pdfLaTeX、XeLaTeX、LuaLaTeX 及参考文献工具。
+**[下载 0.5.0 安装包（Apple Silicon）](https://github.com/zenranwu/latex-desk/releases/download/v0.5.0/LaTeX-Desk-0.5.0-arm64.dmg)** · [使用指南](docs/USER_GUIDE.html) · [构建与验证](docs/TESTING.md) · [已发布版本](https://github.com/zenranwu/latex-desk/releases) · [MIT 许可证](LICENSE)
 
 ## 安装
 
-| 项目 | 要求 |
-| --- | --- |
-| Mac | Apple Silicon（M 系列），暂不提供 Intel / Windows / Linux 版本 |
-| macOS | 本版本在 14.8.3 实测；还需满足所安装 VS Code、MacTeX 版本的系统要求 |
-| 编辑器 | 官方 [Visual Studio Code](https://code.visualstudio.com/docs/setup/mac)，1.114 或更新版本，放入“应用程序” |
-| TeX 环境 | 完整 [MacTeX](https://tug.org/mactex/)，包含 latexmk、三种引擎、BibTeX、Biber 和 SyncTeX |
+需要 Apple Silicon Mac、完整 [MacTeX](https://tug.org/mactex/) 和 Node.js 22+（安装于 `/opt/homebrew/bin/node` 或 `/usr/local/bin/node`）。没有独立 Node 时也可使用本机 VS Code 的后台 Node 运行时。兼容模式额外需要官方 [VS Code](https://code.visualstudio.com/docs/setup/mac) 1.114+。应用不自动安装依赖。
 
-1. 安装 VS Code 和 MacTeX。应用会检查缺失工具，不会自动下载依赖。
-2. 从 [Releases](https://github.com/zenranwu/latex-desk/releases/latest) 下载 `LaTeX-Desk-0.4.0-arm64.dmg`。GitHub 自动生成的 Source code ZIP 是源码，不是安装包。
-3. 打开 DMG，将 **LaTeX Desk.app** 拖到 **Applications**，然后从“应用程序”启动。
-4. 点击 **Open .tex…** 选择主文件。也可下载源码后使用 [示例 main.tex](examples/hello/main.tex) 试用。
+打开 DMG，将 **LaTeX Desk.app** 拖入“应用程序”。升级前先保存稿件并关闭旧写作窗口。安装包使用 ad-hoc 签名，尚未做 Apple 公证。可从 [Release 页面](https://github.com/zenranwu/latex-desk/releases/tag/v0.5.0) 下载 `SHA256SUMS.txt`，与 DMG 放在同一目录后运行 `shasum -a 256 -c SHA256SUMS.txt`。
 
-安装包已包含固定版本 LaTeX Workshop 10.19.0。普通用户无需安装 Node.js、Python 或另行安装 Workshop；本软件不要求付费账号。
+1. 点击 **Open .tex…**，或拖入文件。可用 [示例稿](examples/hello/main.tex) 试写。在 **Recent Projects** 中按名称或路径筛选，回车打开。
+2. 选择主文件，确认信任后自动编译。仅在需要 Workshop 功能时勾选 **Use VS Code for this project**，该选项只用于本次打开。
+3. **⌘S** 保存并编译，**⌥⌘B** 编译或取消，**⌥⌘J** 从源码跳到 PDF，双击 PDF 正文返回源码。**⌘B** 切换章节，**⌘0** 回到项目列表。
+4. 原生模式支持 UTF-8 主文件及常见静态引用的 .tex、.bib。单个文件最多 2 MB。动态宏、外部引用、复杂项目树或依赖扩展补全时可用兼容模式。切换模式前请保存并关闭这一稿件的旧窗口。
 
-当前发布包使用 ad-hoc 签名，尚未做 Apple Developer ID 签名和公证。若首次打开提示无法验证开发者，在确认下载来源及校验值后，按 [Apple 官方说明](https://support.apple.com/en-us/102445)，到“系统设置 → 隐私与安全”选择“仍要打开”。
+## 用 Codex 修改当前稿件
 
-Release 附带 `SHA256SUMS.txt`，可在下载目录检查：
+日常写作和编译无需 Codex 或 MCP。要让 Codex 操作正在编辑的稿件，每台 Mac 只需注册一次本地 [Codex MCP](https://developers.openai.com/codex/mcp/) 服务。已注册可用 `codex mcp get latex-desk` 检查。应用位置变化时可从启动器 **Connect with MCP** 复制当前命令。
 
 ```bash
-shasum -a 256 -c SHA256SUMS.txt
+codex mcp add latex-desk -- "/Applications/LaTeX Desk.app/Contents/Resources/runtime/latex-desk-mcp"
 ```
 
-## 直接使用
+在桌面客户端的 MCP 设置中重启服务。原生窗口右下角 **MCP** 默认关闭。打开一次后按主文件的真实路径记住授权，关闭窗口即停止访问，重新打开会使用新的窗口编号。关闭开关可撤销并清除记忆。开启后，同一 macOS 账户下能连接该本地服务的客户端可以读取未保存的内容、编辑已保存的源码、触发本地编译和读取 PDF 文字。请只向你信任的客户端共享，AI 服务会按自身的数据规则处理你发给它的内容。
 
-1. 双击 **LaTeX Desk.app**。可将整个 `.app` 拖进“应用程序”或 Dock。
-2. 点击 **Open .tex… / Open Project…**，或双击最近项目。主文件不确定时会提供选择。
-3. 首次确认 **Trust Project and Open**；VS Code 若再询问信任，只信任当前项目。随后自动编译、打开白色左右双栏。
-4. **⌘S** 保存并编译。左下 **Build PDF** 手动编译，**Show in PDF / ⌥⌘J** 正向定位；**双击 PDF 正文**反向定位。**Files / ⌘B** 展开文件树。
-5. 保留源码和 PDF 标签并关闭写作窗口；从 LaTeX Desk 重开，恢复文件、双栏及阅读位置。
-
-详细说明：[使用指南](docs/USER_GUIDE.html)（启动器内 **User Guide**；下载 HTML 后用浏览器打开）。构建与验证：[TESTING.md](docs/TESTING.md)。
+- “用 LaTeX Desk MCP 把我选中的这段英文改得简洁些，保留公式和引用，编译后检查 PDF。”
+- 同时打开多稿时可说项目别名、主文件完整路径，或按 **⇧⌘C** 复制当前窗口的 MCP 标识，粘贴到对话里。复制标识不会复制正文。
+- 有未保存修改时先按 **⌘S**。读后发生外部变化、原文重复、选区变化等情况会拒绝不确定的写入。当前文件的 MCP 修改可在编辑器中 **⌘Z** 撤销，保存后生成新快照。编译失败保留上一版 PDF，源码修改仍保留，点 **Log** 查看原因。
+- [工具协议与访问范围](docs/ARCHITECTURE.md) · [本机验收](docs/TESTING.md)。兼容模式和关窗稿件不提供 MCP 访问。移除 Codex 配置可执行 `codex mcp remove latex-desk`。
 
 ## 历史与显示名
 
-- 点击写作窗口左下 **History** 或源码右上时钟查看历史。选择两个版本，再点 **Compare changes** 查看文件增删；无论选择顺序，比较始终按较早快照 → 较新快照排列，红色背景 / − 表示删除，绿色背景 / + 表示新增。正文文字仍保留 LaTeX 语法颜色。**Open read-only** 阅读所选版本，比较双方均只读。
-- **Save named version…** 记录当前已保存源码并命名；**Name version…** 为旧版本命名，**Named only** 筛选命名版本。未保存编辑请先按 ⌘S。
-- 新版首次打开项目开始记录；打开项目、保存源码、检测到外部源码变化时自动快照。记录项目目录内的 UTF-8 LaTeX、BibTeX、样式和文本，不包含 PDF、图片、隐藏文件、符号链接、output/build/dist/node_modules 或目录外的引用。单个文件限 2 MB、快照限 20 MB / 2,000 个源码；读取失败或超限时提示并保留旧历史，不保存残缺快照。暂不提供自动覆盖源码的恢复操作。
-- 快照按主文件保存在应用数据目录 `projects/<id>/history/`，相同内容复用存储，不上传、不依赖 Git、不自动清理旧版本。
-- Recent Projects 选中一项，点击 **Rename…** 或右键设置显示名。**Use Folder Name** 恢复目录名。别名重开后保留，不改变文件名、目录、正文、项目路径或作者配置。
-- 外部保存主文件旁的 PDF 或 `output/` 中的预览 PDF 后，右侧约 1–2 秒内刷新；切回窗口时也检查。等待写入稳定、避开编译，不因此重新编译。外部修改不回写 TeX；下一次编译会按源码重新生成 PDF，SyncTeX 仍对应上次编译。
+- 原生窗口点 **History**，按时间浏览源文件和已命名版本。选择一个版本后点 **Compare…** 并选另一个版本，按较早到较新查看差异。历史只读。
+- 历史按项目目录记录已保存的 UTF-8 LaTeX、BibTeX、样式和文本。隐藏文件、链接、输出目录和二进制文件不参与。每份快照上限 20 MB、2,000 个文件，每个文件最多 2 MB。相同内容去重，无自动清理。
+- **Recent Projects** 中右键可设显示名、复制主文件路径或在 Finder 打开。移除最近记录不删除论文、历史或授权。
+- 外部保存成品或预览 PDF 后，等待文件写入完成再刷新右侧视图。外部改动不回写源码，重新编译会更新 PDF 和 SyncTeX。
 
 ## 输出与已有项目
 
 - 默认成品：主 `.tex` 同目录、同名 `.pdf`。
 - 成功预览与 SyncTeX：`output/<主文件名>.pdf` / `.synctex.gz`；编译缓存位于应用数据目录，各主文件独立。
-- 失败时保留上一次成功的成品 PDF 与预览，错误可通过 **Show Problems** 定位源码。
+- 失败时保留上一次成功的成品 PDF 与预览，原生窗口点击 **Log** 查看错误，兼容模式使用 **Show Problems** 定位源码。
 - `.latexmkrc`、`.vscode/settings.json`、已有 `.code-workspace` 都先检查，不改写论文和作者配置。
 - **Keep Project Settings** 使用作者 recipe / latexmk 路径；作者若共享缓存，这个模式也会共享。**Use Isolated Output** 保留 latexmk 引擎与宏包设置，但显式覆盖输出/aux/jobname 并停用发布 hook，使用隔离的 latexmk 流程。
 - 常见 pdfLaTeX / XeLaTeX / LuaLaTeX、BibTeX / Biber 和交叉引用由本地 latexmk 处理。动态生成的 root、非常规外部输出、多目录 `.code-workspace` 等，需要选择主文件或调整作者 recipe；不会猜测后修改论文。
 
-## 独立体验的边界
+## 本机数据
 
-启动器是独立原生 App。编辑窗口仍是 VS Code，其菜单与 Dock 图标保留 VS Code 身份；关闭启动器不会退出编辑器。每个主文件有独立 VS Code 进程，因此并开论文会增加内存使用。所有状态在 `~/Library/Application Support/LaTeX Desk/`，普通 VS Code 的配置、扩展不变。
-
-编译不上传论文，也不自动提交、推送、拉取 Git。专用环境禁用 Git、AI 功能与遥测，保留 Workspace Trust；信任后的作者编译脚本仍有普通本机程序权限。首次缺依赖仅显示安装指引，不自动下载 MacTeX。
-
-App 0.4.0 为 **Apple Silicon 原生 arm64** 二进制，不包含 Intel 启动器，不需要 Rosetta。已在本机验证签名与包完整性，跨电脑首次安装尚未验证。
-
-0.1.1 修复了旧版“找不到 Electron”错误：从 VS Code 的 `Info.plist` 读取实际可执行文件名，不再假定它叫 Electron。重新打开项目时会自动更新应用生成的编译入口，保留对应的编辑器状态。
+配置、缓存、信任记录和历史位于 `~/Library/Application Support/LaTeX Desk/`。应用不上传稿件或自动操作 Git。编译可能运行项目自身的脚本与 latexmk 配置，请只信任熟悉的稿件。手动选择兼容模式才启动独立的 VS Code 图形界面，普通 VS Code 配置不变。
 
 ## 维护
 
-结构：`native/` 原生启动器；`runtime/` 根文件发现、环境、编译与安全发布；`extension/` 写作命令、预览和 Workshop 适配；`tests/` 全部独立测试数据。
+结构包括 `native/` 原生启动器与写作窗口、`runtime/` 根文件发现、环境、编译与安全发布；`extension/` 写作命令、预览和 Workshop 适配；`tests/` 全部独立测试数据。
 
 构建需 Apple Silicon Mac、Xcode Command Line Tools，以及 LaTeX Workshop **10.19.0** 的本地扩展目录。可以用 VS Code CLI 将该版本安装到独立构建目录：
 
@@ -95,7 +76,7 @@ LATEX_DESK_WORKSHOP="$PWD/build/workshop/james-yu.latex-workshop-10.19.0" ./buil
 LATEX_DESK_WORKSHOP=/path/to/james-yu.latex-workshop-10.19.0 ./build.sh
 ```
 
-日常使用不需要单独安装 Node.js / Python：运行时复用 VS Code 内置的 Node。源码测试使用 Node 22+：
+源码测试使用 Node 22+，完整命令见 [TESTING.md](docs/TESTING.md)。
 
 ```bash
 node tests/integration.cjs
@@ -104,9 +85,13 @@ node tests/launcher.cjs
 node tests/history.cjs
 node tests/history-direction.cjs
 node tests/pdf-refresh.cjs
+node tests/mcp.cjs
+node tests/native-tools.cjs
+node tests/mcp-window.cjs
+tests/native-edit.sh
 ```
 
-测试只使用 `tests/fixtures/` 与 `tests/state/` / `tests/edge-state/`。桌面集成探针位于 `tests/qa-extension/`，不打包进产品。运行自动化测试前关闭测试论文窗口，避免与保存编译同时写同一测试缓存。
+测试使用独立的临时目录或 `tests/fixtures/`、`tests/state/` 和 `tests/edge-state/`。桌面集成探针位于 `tests/qa-extension/`，不打包进产品。运行自动化测试前关闭测试论文窗口，避免与保存编译同时写同一测试缓存。
 
 升级应用前先保存并关闭 LaTeX Desk 的写作窗口，再替换 `.app` 并重开。不要单独升级应用内的 Workshop；升级固定版本时须重测适配层，见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。测试、构建缓存和应用数据不提交进源码仓库。
 

@@ -8,7 +8,7 @@ const check=(name,fn)=>{fn();report.checks.push(name);};
 const run=(file,args=[],options={})=>cp.execFileSync(file,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options});
 fs.mkdirSync(path.join(project,'build'),{recursive:true});
 const probe=path.join(project,'build/VSCodeExecutableProbe');
-run('/usr/bin/xcrun',['swiftc','-target','arm64-apple-macos12.0','-module-cache-path',path.join(project,'build/module-cache'),path.join(project,'native/VSCodeInstallation.swift'),path.join(__dirname,'VSCodeExecutableProbe.swift'),'-o',probe]);
+run(path.join(project,'native/swiftc.sh'),['-target','arm64-apple-macos12.0','-module-cache-path',path.join(project,'build/module-cache'),path.join(project,'native/VSCodeInstallation.swift'),path.join(__dirname,'VSCodeExecutableProbe.swift'),'-o',probe]);
 const fake=path.join(__dirname,'edge-state/Executable Discovery.app'),contents=path.join(fake,'Contents'),macos=path.join(contents,'MacOS');
 fs.mkdirSync(macos,{recursive:true});
 function bundle(name,format='xml1'){

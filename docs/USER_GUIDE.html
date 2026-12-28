@@ -1,19 +1,27 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>LaTeX Desk 使用说明</title><style>body{max-width:820px;margin:60px auto;padding:0 24px;font:17px/1.8 -apple-system,BlinkMacSystemFont,sans-serif;color:#203344}h1,h2{line-height:1.3}code{background:#f0f3f5;padding:2px 5px}table{border-collapse:collapse;width:100%}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left}a{color:#176985}</style>
-<h1>LaTeX Desk</h1><p>在本机写 LaTeX：左侧源码，右侧 PDF。0.4.0 · Apple Silicon 原生 arm64，无需 Rosetta。</p>
-<h2>开始使用</h2><p>双击 <b>LaTeX Desk.app</b>。可将整个应用拖到“应用程序”，也可拖入 Dock。点击 <b>Open .tex…</b> 或 <b>Open Project…</b>；双击最近项目即可重开。第一次点击 <b>Trust Project and Open</b>；VS Code 若再询问信任，只信任当前论文项目。信任后自动编译并打开双栏。</p>
-<p>需要免费 VS Code 与完整 MacTeX。缺少时会显示安装页；不会自动下载大安装包。此应用已附带 LaTeX Workshop，无需单独安装 Node.js 或 Python。</p>
-<h2>常用操作</h2><table><tr><th>操作</th><th>入口</th></tr><tr><td>保存并编译</td><td>⌘S</td></tr><tr><td>手动编译</td><td>左下 Build PDF / 源码右上三角 / ⌥⌘B</td></tr><tr><td>源码 → PDF</td><td>Show in PDF / 源码右上定位图标 / ⌥⌘J</td></tr><tr><td>PDF → 源码</td><td>双击 PDF 正文</td></tr><tr><td>恢复预览</td><td>⌥⌘V</td></tr><tr><td>文件列表</td><td>左下 Files / ⌘B</td></tr><tr><td>错误详情</td><td>Show Problems / Build Log</td></tr><tr><td>取消编译</td><td>点击 Building…</td></tr></table>
-<h2>历史版本</h2><p>点击写作窗口左下 <b>History</b> 或源码右上时钟，查看按时间排列的源码快照。选择一个版本和比较目标，点击文件旁的 <b>Compare changes</b> 查看增删差异。无论选择顺序，比较始终按较早快照 → 较新快照排列；红色背景 / − 表示删除，绿色背景 / + 表示新增，正文文字仍保留 LaTeX 语法颜色。展开 <b>Browse files in selected version</b>，用 <b>Open read-only</b> 阅读旧文件。比较双方均只读，不覆盖当前论文。</p>
-<p><b>Save named version…</b> 将当前已保存源码记录为命名版本；<b>Name version…</b> 可标记旧版本，<b>Named only</b> 只看命名版本。请先 ⌘S 保存编辑。打开项目、保存源码及外部源码变化时自动记录；内容相同不重复记录，主动命名快照除外。</p>
-<p>历史从新版首次打开项目开始。记录项目目录内的 UTF-8 LaTeX、BibTeX、样式和文本，不记录 PDF、图片、隐藏文件、符号链接、output/build/dist/node_modules 或目录外引用。单个文件限 2 MB，快照限 20 MB / 2,000 个源码；超限或读取失败时提示并保留旧历史，不保存残缺快照。快照在应用数据目录 <code>projects/&lt;id&gt;/history/</code> 本地保存、内容去重、不自动删除；暂不提供自动恢复覆盖。</p>
+<h1>LaTeX Desk 0.5.0</h1>
+<p>左侧写 LaTeX，右侧检查 PDF。项目列表和写作窗口都在同一个 Mac 应用里。</p>
+<h2>打开一篇稿件</h2>
+<p>点 <b>Open .tex…</b> 或 <b>Open Project…</b>。可以在最近项目里搜索名称或完整路径，按回车打开。首次确认 <b>Trust Project and Open</b> 后自动编译。只有需要 LaTeX Workshop 等扩展功能时才勾选 <b>Use VS Code for this project</b>。切换编辑器前保存并关闭同一稿件的旧窗口。</p>
+<h2>让 Codex 修改稿件</h2>
+<ol><li>在本机注册一次 <b>latex-desk</b> 服务。若尚未配置，在项目列表点 <b>Connect with MCP</b>，复制命令到终端运行，然后在桌面客户端的 MCP 设置里重启服务。</li>
+<li>在写作窗口右下角打开 <b>MCP</b>。应用按主文件完整路径记住授权。关闭窗口后客户端无法继续访问，重开时授权自动恢复。关闭开关即可撤销。兼容模式不提供此功能。</li>
+<li>保存当前手改，再选中一段文字，告诉 Codex “用 LaTeX Desk MCP，只润色我选中的英文，保留公式和引用，编译并检查 PDF。”</li>
+<li>同时开多篇时，可告诉它项目别名、主文件完整路径，或在目标窗口按 <b>⇧⌘C</b> 复制标识并粘贴到对话。这个标识只在本次授权窗口内有效。</li></ol>
+<p>客户端可以读取当前选区和未保存的文字，写入前会检查保存状态、原文和版本。选区或稿件发生变化时，请重新确认。保存后自动编译，状态显示 <b>PDF up to date</b> 才代表本次编译成功。失败时保留旧 PDF 和新源码。当前编辑器中的改动可按 ⌘Z 撤销，再按 ⌘S 保存。</p>
+<p>本机同一账户下能连接该服务的客户端都可访问共享稿件、编译并读取预览文字。服务不会自动联网，交给 AI 的内容按客户端自身规则处理。请只向可信客户端开放，并在不用时关闭共享。</p>
+<h2>常用操作</h2>
+<table><tr><th>操作</th><th>入口</th></tr><tr><td>保存并编译</td><td>⌘S</td></tr><tr><td>编译或取消</td><td>底部编译状态或 ⌥⌘B</td></tr><tr><td>源码 → PDF</td><td>Show in PDF 或 ⌥⌘J</td></tr><tr><td>PDF → 源码</td><td>双击 PDF 正文</td></tr><tr><td>切换源文件</td><td>左上角文件名或 ⌘B</td></tr><tr><td>查找、替换</td><td>⌘F、⌥⌘F</td></tr><tr><td>回到项目列表</td><td>⌘0</td></tr><tr><td>检查编译错误</td><td>底部 Log，有行号时可直接跳转</td></tr></table>
+<h2>历史版本</h2>
+<p>点击 <b>History</b> 查看已保存的本地源码。选一个版本，点 <b>Compare…</b> 再选另一个版本，按时间从早到晚显示删除和新增。可命名版本，也可选 <b>Named only</b>。历史记录只读，不自动清理。</p>
+<p>快照记录项目目录内的 UTF-8 LaTeX、BibTeX、样式和文本，跳过图片、隐藏文件、链接和输出目录。单文件最多 2 MB，每份快照最多 20 MB、2,000 个文件。</p>
 <h2>最近项目显示名</h2><p>选中 Recent Projects 中的一项，点击 <b>Rename…</b> 或使用右键菜单。新名称只用于 LaTeX Desk 的最近列表，不更改实际文件、目录、正文或配置，重开后保留。选择 <b>Use Folder Name</b> 恢复默认目录名；<b>Remove from Recents</b> 只移除列表项，文件和历史仍保留。</p>
 <h2>外部 PDF 更新</h2><p>在 Preview 等外部应用保存主文件旁的 PDF，或保存 <code>output/</code> 中的预览 PDF 后，右侧会在约 1–2 秒内重新加载；切回窗口时也检查。等待写入稳定后刷新，编译期间暂缓，不因 PDF 保存而重新编译。下一次编译按源码重新生成 PDF；外部修改不回写 TeX，SyncTeX 仍沿用上次编译的定位信息。</p>
 <h2>项目与配置</h2><p>支持任意主文件名及含空格目录。优先读取 <code>% !TeX root = …</code>；多个独立主文件时让你选择。原始论文、<code>.vscode</code>、工作区文件和 <code>.latexmkrc</code> 都不会被改写。</p>
 <p>默认最终 PDF 与主文件同级同名；预览 PDF 与 SyncTeX 位于 <code>output/</code>，编译缓存位于应用数据目录。只有编译成功才发布新 PDF；失败后预览及成品仍是上次成功版本。编译由 latexmk 处理参考文献和交叉引用，支持 pdfLaTeX、XeLaTeX 和 LuaLaTeX。</p>
-<p>发现作者配置时先选择：<b>Keep Project Settings</b> 保留作者 recipe 和缓存路径（作者若共享缓存，这个模式也会共享）；<b>Use Isolated Output</b> 继续加载 latexmk 的引擎/宏包配置，但覆盖输出目录、文件名并停用发布 hook，使用隔离 latexmk 流程。自定义 recipe 不用于隔离模式。复杂 recipe、外部输出或多目录工作区可能需要手动选择 recipe 或修正其已有配置。不会暗中替作者修改。选择作者 recipe 时，可按 <b>⇧⌘P</b> 搜索 <b>LaTeX Desk: Choose Existing Project Recipe</b>。从最近项目重开会记住输出模式；作者配置改变时重新检查。需要改模式时重新使用 Open .tex / Open Project。</p>
-<h2>恢复与边界</h2><p>保留源码和 PDF 标签，正常关闭写作窗口；从 LaTeX Desk 的最近项目重开，可恢复文件、双栏及阅读位置。主动关闭某个标签表示不再保留该标签。未保存内容由该项目独立的 VS Code hot-exit 机制管理。</p>
-<p>启动器是独立原生 macOS 应用。写作窗口仍由 VS Code 提供，因此菜单、Dock 中的编辑器图标、信任提示、更新等仍属 VS Code；关闭启动器不会关闭写作窗口。不要用普通 VS Code 的最近文件代替 LaTeX Desk 入口。</p>
-<p>每个主文件的数据、日志、窗口和信任状态存放在 <code>~/Library/Application Support/LaTeX Desk/projects/</code>；扩展也只放在应用自己的目录。不会改动普通 VS Code 的配置或扩展。每个主文件启动独立 VS Code 进程，打开多个论文会增加内存占用。</p>
-<p>论文编译均在本地。应用不上传论文、不自动执行 Git 操作；禁用专用环境的 Git 扩展、AI 功能与遥测，保留 Workspace Trust。作者的受信任编译脚本仍拥有正常本机程序权限，请只信任你了解的项目。</p>
+<p>发现作者配置时先选择：<b>Keep Project Settings</b> 保留作者 recipe 和缓存路径（作者若共享缓存，这个模式也会共享）；<b>Use Isolated Output</b> 继续加载 latexmk 的引擎/宏包配置，但覆盖输出目录、文件名并停用发布 hook，使用隔离 latexmk 流程。自定义 recipe 不用于隔离模式。复杂 recipe、外部输出或多目录工作区可能需要手动选择 recipe 或修正其已有配置。不会暗中替作者修改。在 VS Code 兼容模式选择作者 recipe 时，可按 <b>⇧⌘P</b> 搜索 <b>LaTeX Desk: Choose Existing Project Recipe</b>。从最近项目重开会记住输出模式；作者配置改变时重新检查。需要改模式时重新使用 Open .tex / Open Project。</p>
+<h2>恢复与边界</h2>
+<p>原生编辑器会记住常用文件、光标和 PDF 阅读位置。关闭有改动的窗口时会询问是否保存。支持 UTF-8 主文件及常见静态引用的 .tex、.bib 文件，单文件上限 2 MB。动态宏或外部引用可使用 VS Code 兼容模式。</p>
+<p>应用使用本机 MacTeX 和 Node.js 22+，没有独立 Node 时可复用 VS Code 内置的后台运行时。历史、缓存和授权存放在 <code>~/Library/Application Support/LaTeX Desk/</code>。项目编译脚本仍有正常本机程序权限，只信任你了解的稿件。</p>
 <p>此版本使用 ad-hoc 签名，尚未做 Apple Developer ID 签名或公证。首次打开若提示无法验证开发者，在确认下载来源后，按 <a href="https://support.apple.com/en-us/102445">Apple 官方说明</a>前往“系统设置 → 隐私与安全”选择“仍要打开”。编译引擎的 shell-escape 行为沿用作者/TeX 环境设置，不会额外开启 unrestricted shell escape。</p>
 <p>依赖说明：<a href="https://code.visualstudio.com/docs/configure/command-line">VS Code 隔离目录</a> · <a href="https://github.com/James-Yu/LaTeX-Workshop/wiki/View">LaTeX Workshop 定位</a> · <a href="https://tug.org/mactex/">MacTeX</a></p></html>

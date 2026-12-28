@@ -4,12 +4,13 @@
 
 ## 无需 VS Code 或 MacTeX 的检查
 
-需要 Node.js 22 或更新版本；Node 仅用于开发测试，安装包运行时使用 VS Code 内置的 Node。
+需要 Node.js 22 或更新版本；原生窗口优先用本机 Node，兼容模式用 VS Code 内置的 Node。
 
 ```bash
 node tests/history-direction.cjs
 node tests/word-sync.cjs
 node tests/pdf-refresh.cjs
+node tests/mcp.cjs
 ```
 
 GitHub Actions 运行以上检查及 JavaScript / shell 语法检查。它们不代表原生 macOS 窗口或跨电脑安装验收。
@@ -26,6 +27,7 @@ node tests/history.cjs
 node tests/history-direction.cjs
 node tests/word-sync.cjs
 node tests/pdf-refresh.cjs
+node tests/mcp.cjs
 ```
 
 `integration.cjs` 先生成 `tests/fixtures/` 的基础稿件，供 launcher 等测试使用。测试报告写入 `tests/` 或 `tests/state/`，不提交到仓库。其他测试脚本覆盖新建文档、输出迁移、版本升级及人工桌面验收辅助流程。
@@ -45,3 +47,15 @@ node tests/pdf-refresh.cjs
 - LaTeX Workshop 固定为 10.19.0；升级时重新验证内部适配接口和源码 / PDF 双向定位。
 - 测试探针只用于测试，不包含在发布应用中。
 - 应用状态留在 Application Support；不向稿件目录写入启动器或修改作者配置。
+
+## 0.5.0 原生编辑和 MCP
+
+先运行 `./build.sh`。以下测试会在本机用临时项目启动桌面窗口，无需授权真实稿件。
+
+```bash
+node tests/native-tools.cjs
+node tests/mcp-window.cjs
+tests/native-edit.sh
+```
+
+第二项启动真实应用、打包的 stdio 服务和 MacTeX。覆盖同名主文件、关闭共享、跨目录路径、版本冲突、重复段落选区、章节修改、排版结果提取、编译失败与恢复、外部写入、关窗及重开。可传入已安装的应用路径。第三项在独立 AppKit 测试宿主内验证未保存手改、拒绝写入、保存、撤销和撤销授权。两项均使用独立数据目录。测试不会替用户配置客户端。

@@ -1,5 +1,37 @@
 # 维护设计
 
+## 0.5.0 原生写作窗口
+
+AppKit 启动器和写作窗口在同一个应用进程里。DeskApp 按主文件的真实路径保留 Manuscript，每个窗口管理一个可编辑的 UTF-8 源文件、PDFKit 预览和编译子进程。切换源文件、关窗和退出都会检查未保存修改。退出前等待历史队列。原生写作模式优先运行本机 Node，不创建 VS Code workspace，也不启动它的图形界面。没有独立 Node 时用 ELECTRON_RUN_AS_NODE 作为备用。选择兼容模式才进入下文的 Workshop 路径。
+
+- `native/ProjectBrowser.swift` 提供筛选、按主文件路径恢复选择、项目别名和兼容模式入口。
+- `native/Writing*.swift` 负责排版、着色、查找、页码缩放和双向定位。PDF 页码从 1 开始，坐标转换为以左上为原点的 bp。位置和缩放按主文件保存。
+- `native/Manuscript*.swift` 管理保存、冲突检查、窗口标识和状态。保存使用 NSFileCoordinator，在写入前核对旧字节，原子替换。当前源文件的 MCP 修改放进原生撤销栈。非当前文件通过磁盘和历史快照更新。
+- `runtime/window.cjs` 运行原有编译事务、监控外部变化、转发 MCP。编译中再次保存会排队一次，失败保留旧预览。窗口退出时关闭管道并停止编译。
+- `runtime/native-tools.cjs` 和 `native/DeskHistory.swift` 提供历史与 SyncTeX。完整历史和源码快照留在本机，不作为 MCP 工具返回。
+- 原生编辑与 MCP 的文件列表来自 `runtime/manuscript.cjs`。从主文件跟随字面量 input、include、subfile、bibliography 和 addbibresource，限制在当前项目内的普通 .tex、.bib 文件，跳过隐藏目录、输出目录和符号链接。单个文件最多 2 MB，图遍历最多 2,000 个文件、24 MB。此静态列表无法代替 TeX 的宏展开。历史快照仍按原有项目目录规则记录。
+
+## 本地 MCP
+
+Codex 启动 `runtime/latex-desk-mcp`，通过标准输入输出交换逐行 JSON-RPC 消息。无需 TCP 端口、外网连接或令牌。每个共享窗口在当前账户专用的 0700 目录中监听随机命名的 Unix socket。只有用户在窗口开启 MCP 才创建端点。项目的 `mcp-access` 保存明确授权的主文件路径，授权和编译信任互相独立。撤销时清除标记并关闭连接。切换开关和重新开窗都会更新 documentId。客户端无法通过此服务自行打开未共享或已关闭的项目。
+
+| 工具 | 用途 |
+| --- | --- |
+| list_documents | 查当前共享窗口、主文件完整路径、别名、活动源文件、焦点时间和选区长度。lastActive 会考虑未共享的其他写作窗口 |
+| read_source | 按相对路径读源码，可指定 startLine、maxLines。省略路径读取当前文件。返回 revision 和活动选区的 selectionId |
+| edit_selection | 只改当前选区，核对 documentId、path、revision、selectionId 后写入 newText |
+| edit_source | 对一个文件提交一批互不相交且各自唯一匹配的 oldText、newText 替换，整批验证后保存 |
+| show_source | 定位到 path 指定的源文件及行，可用 select 高亮行内唯一文本 |
+| build_pdf | 使用当前受信任的编译配置启动构建，复用窗口中的编译队列 |
+| pdf_status | 查询 building、success、failed、outdated、unsaved 等状态和错误位置 |
+| read_pdf | 提取当前预览指定页文字。编译失败时预览仍可能属于旧稿 |
+
+修改默认自动编译，可传 build=false 合并多次保存，最后调用 build_pdf。等待 pdf_status 返回 upToDate=true 才能确认本次成功。版本与路径、窗口和源码字节绑定，选区标识还绑定 UTF-16 区间。仅凭文件名或上次打开记录无法写入。编辑器内未保存修改和磁盘冲突会阻止写入。
+
+共享范围是当前 macOS 账户，服务不对同一账户内不同客户端做身份认证。操作记录与源码可能交给客户端所用的模型。没有任意路径的文件 API 或运行任意终端指令的工具。LaTeX 本身可以引用其他文件、调用项目脚本，静态文件列表不构成 TeX 沙箱，务必只对可信项目和客户端开启。详见 [MCP 标准传输](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) 和 [Codex MCP 配置](https://developers.openai.com/codex/mcp/)。
+
+## VS Code 兼容模式及共用编译组件
+
 LaTeX Desk 0.4.0 采用原生 Swift/AppKit 启动器、现有 VS Code 可执行文件、固定版本 Workshop 和轻量写作扩展的组合。没有复制或修改 VS Code 安装包，也没有更改普通 VS Code 环境。
 
 ## 进程与状态

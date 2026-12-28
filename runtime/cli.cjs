@@ -20,10 +20,28 @@ function provision(resources) {
 }
 async function main(){
  const [action,...args]=process.argv.slice(2);
+ if(action==='native-tool') return require('./native-tools.cjs').run(...args);
+ if(action==='native-check') {
+   if (parseInt(process.versions.node,10)<22) throw Error('Install Node.js 22+ or update Visual Studio Code.');
+   return core.dependencies(true);
+ }
+ if(action==='native-open') {
+   const [input, root, mode, resources, approval, fingerprint] = args;
+   const info = core.inspect(input);
+   if (approval !== 'approved' || !info.candidates.includes(root) || info.configurationKey !== fingerprint)
+     throw Error('Project configuration changed. Reopen the manuscript and review its settings.');
+   const m = core.setup(info, root, mode, resources, true);
+   m.approved = true;
+   core.atomic(m.manifestFile, JSON.parse(JSON.stringify(m)));
+   const files = require('./manuscript.cjs').manuscriptFiles(m);
+   const master = path.relative(m.project, m.root);
+   if (!files.includes(master)) throw Error('Open a UTF-8 main file up to 2 MB inside the project, outside hidden or output folders.');
+   return {...m, files, master, selected:path.relative(m.project, m.requested)};
+ }
  if(action==='check') return core.dependencies();
  if(action==='inspect') return core.inspect(args[0]);
  if(action==='create') return require('./create.cjs').create(args[0],args[1],args[2]);
- if(action==='trust-status') {try{return JSON.parse(core.read(path.join(core.HOME,'projects',core.hash(fs.realpathSync(args[0])),'project.json'))).approved===true;}catch{return false;}}
+ if(action==='trust-status') {try{const m=JSON.parse(core.read(path.join(core.HOME,'projects',core.hash(fs.realpathSync(args[0])),'project.json')));return m.approved===true&&(!args[1]||args[1]===m.configurationKey);}catch{return false;}}
  if(action==='recents') return core.recentProjects();
  if(action==='rename-recent') return core.renameRecent(args[0],args[1]);
  if(action==='remove-recent') {core.removeRecent(args[0]);return core.recentProjects();}
@@ -70,4 +88,6 @@ async function main(){
  }
  throw Error('Unknown action: '+action);
 }
+// A window may close before its final asynchronous history capture returns.
+process.stdout.on('error',e=>{ if (e.code==='EPIPE') process.exit(0); throw e; });
 main().then(r=>process.stdout.write(JSON.stringify({ok:true,result:r}))).catch(e=>{process.stdout.write(JSON.stringify({ok:false,error:e.message}));process.exitCode=1;});

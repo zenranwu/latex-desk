@@ -121,6 +121,13 @@ function inspect(input) {
     ...['.latexmkrc','latexmkrc'].map(n=>path.join(project,n)).filter(fs.existsSync),
     ...['.latexmkrc','.config/latexmk/latexmkrc'].map(n=>path.join(os.homedir(),n)).filter(fs.existsSync)].filter(Boolean);
   const workspaceFiles=fs.readdirSync(project).filter(n=>n.endsWith('.code-workspace')).map(n=>path.join(project,n));
+  // A root under a workspace subdirectory may load a second local rc.
+  if (candidates.length === 1) {
+    for (const name of ['.latexmkrc','latexmkrc']) {
+      const file = path.join(path.dirname(candidates[0]),name);
+      if (fs.existsSync(file) && !configs.includes(file)) configs.push(file);
+    }
+  }
   const configurationKey=hash(JSON.stringify(settings)+configs.map(f=>f+'\n'+read(f)).join('\n'));
   return {input,project,requested,workspace,settings,candidates,configs,workspaceFiles,configurationKey};
 }
@@ -141,23 +148,24 @@ function codeExecutable(app=codeApp()) {
   catch { throw invalid(); }
   return executable;
 }
-function dependencies() {
-  const code=codeApp(), executable=codeExecutable(code);
+function dependencies(native=false) {
   const missing=['latexmk','pdflatex','xelatex','lualatex','bibtex','biber','synctex','kpsewhich'].filter(t=>!fs.existsSync('/Library/TeX/texbin/'+t));
   if(missing.length) throw Error('MacTeX tools missing: '+missing.join(', ')+'.\nInstall the full MacTeX package from https://tug.org/mactex/ then reopen LaTeX Desk. No download has been started.');
+  if (native) return {tex:'/Library/TeX/texbin', executable:process.execPath};
+  const code=codeApp(), executable=codeExecutable(code);
   const version=JSON.parse(read(path.join(code,'Contents/Resources/app/package.json'))).version;
   const [major,minor]=version.split('.').map(Number);
   if(major===1&&minor<114)throw Error('Update VS Code to version 1.114 or newer, then reopen LaTeX Desk. Installed: '+version);
   return {code,executable,tex:'/Library/TeX/texbin',version};
 }
-function setup(info,root,mode,resources) {
+function setup(info,root,mode,resources,native=false) {
   root=fs.realpathSync(root);
   const id=hash(root), session=path.join(HOME,'projects',id), dir=path.dirname(root), base=path.parse(root).name;
   fs.mkdirSync(session,{recursive:true});
   const manifestFile=path.join(session,'project.json');
   let previous={}; try {previous=JSON.parse(read(manifestFile));}catch{}
   const output=path.join(dir,'output'),cache=path.join(session,'cache');
-  const dep=dependencies();
+  const dep=dependencies(native);
   const preview=path.join(output,base+'.pdf');
   const legacyCache=path.join(output,base.replace(/[^a-zA-Z0-9_-]/g,'_')+'-'+id.slice(0,8));
   // Only migrate the exact cache recorded by an older Desk version, never author folders.
@@ -177,6 +185,10 @@ function setup(info,root,mode,resources) {
     preview,final:path.join(dir,base+'.pdf'),legacyPreview:previous.preview&&previous.preview!==preview?previous.preview:previous.legacyPreview,
     resources,tex:dep.tex,code:dep.code,recipe:previous.recipe||null,approved:previous.approved===true,configurationKey:info.configurationKey};
   atomic(manifestFile,manifest);
+  let recents=[]; try{recents=JSON.parse(read(path.join(HOME,'recents.json')));}catch{}
+  recents=recents.filter(r=>r.root!==root); recents.unshift({root,input:info.input,name:path.basename(info.project),project:info.project,mode:manifest.mode,configurationKey:info.configurationKey,opened:new Date().toISOString()});
+  atomic(path.join(HOME,'recents.json'),recents.slice(0,20));
+  if (native) return {...manifest, manifestFile, name:projectNames()[root] || path.basename(info.project)};
   const settings={...info.settings,
     'window.title':base+' — LaTeX Desk${separator}${activeEditorShort}',
     'workbench.colorTheme':'Light Modern','workbench.preferredLightColorTheme':'Light Modern','window.autoDetectColorScheme':false,
@@ -219,9 +231,6 @@ function setup(info,root,mode,resources) {
   atomic(path.join(userDir,'User/keybindings.json'),[
     {key:'cmd+alt+j',command:'latexDesk.sync'}, {key:'cmd+alt+b',command:'latexDesk.build'},
     {key:'cmd+alt+v',command:'latexDesk.preview'}, {key:'cmd+b',command:'latexDesk.files'}]);
-  let recents=[]; try{recents=JSON.parse(read(path.join(HOME,'recents.json')));}catch{}
-  recents=recents.filter(r=>r.root!==root); recents.unshift({root,input:info.input,name:path.basename(info.project),project:info.project,mode:manifest.mode,configurationKey:info.configurationKey,opened:new Date().toISOString()});
-  atomic(path.join(HOME,'recents.json'),recents.slice(0,20));
   return {...manifest,manifestFile,workspace,userDir};
 }
 module.exports={HOME,hash,read,jsonc,atomic,removeRecent,recentProjects,renameRecent,walk,declaredRoot,includes,inspect,codeApp,codeExecutable,dependencies,setup};

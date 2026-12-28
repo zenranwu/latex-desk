@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+script="$(dirname "$0")/mcp.cjs"
+supports_node() {
+  [[ -x "$1" ]] && "$1" -e 'process.exit(parseInt(process.versions.node, 10) >= 22 ? 0 : 1)' </dev/null >/dev/null 2>&1
+}
+for node in /opt/homebrew/bin/node /usr/local/bin/node; do
+  if supports_node "$node"; then exec "$node" "$script"; fi
+done
+for app in "${LATEX_DESK_CODE:-/Applications/Visual Studio Code.app}" "$HOME/Applications/Visual Studio Code.app"; do
+  if [[ -f "$app/Contents/Info.plist" ]]; then
+    name=$(/usr/bin/plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")
+    export ELECTRON_RUN_AS_NODE=1
+    node="$app/Contents/MacOS/$name"
+    if supports_node "$node"; then exec "$node" "$script"; fi
+  fi
+done
+echo 'LaTeX Desk requires Node.js 22+ or Visual Studio Code.' >&2
+exit 1

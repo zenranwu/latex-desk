@@ -20,10 +20,12 @@ jobs:
           for file in runtime/*.cjs extension/*.cjs tests/*.cjs tests/qa-extension/*.cjs; do
             node --check "$file"
           done
-          bash -n build.sh package-dmg.sh
+          for file in build.sh package-dmg.sh native/swiftc.sh runtime/latex-desk-mcp tests/native-edit.sh; do bash -n "$file"; done
       - name: Check history comparison direction
         run: node tests/history-direction.cjs
       - name: Check word positioning
         run: node tests/word-sync.cjs
       - name: Check external PDF refresh
         run: node tests/pdf-refresh.cjs
+      - name: Check MCP and manuscript boundaries
+        run: node tests/mcp.cjs
