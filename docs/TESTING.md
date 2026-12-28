@@ -147,3 +147,9 @@ bash tests/codex-writer.sh
 ## 0.6.3 原生稿件标签与对话内审核
 
 用 `bash tests/library-window.sh` 核对原生标签组只包括稿件、标题栏的 Home 按钮宽度固定、项目库可以切回任一稿件、选区和未发出的输入保留。用 `bash tests/writing-chat.sh` 和 `bash tests/assistant.sh` 验证自定义指令、长建议、对话内编辑与比较、放弃、应用和撤销。Project 模式即使设为 Automatic，选区快捷操作也须先审核。
+
+## 0.6.4 窗口恢复、稿件名与修改时间
+
+- 运行 `bash tests/library-window.sh` 验证 Dock 激活不切换页面，Home 和编辑窗口的标签顺序、选中项及名称一致，关闭后台或最后一个标签时保存编辑并尊重取消。用 `DESK_TAB_PREVIEW=1` 可在 `build/` 留下测试窗口顶部的截图。
+- 在同一项目打开两份主稿，单独改名、统一改名和恢复默认。自定义标题即使与文件夹同名也不追加文件名。移动后重新打开，核对标题、共享状态与稳定编号。目录范围、失效记录和写入失败由 `node tests/library-storage.cjs` 覆盖。
+- 运行 `bash tests/project-dates.sh` 验证从分钟到天的时间边界、完整时间提示，以及刷新后选中行和滚动位置不变。

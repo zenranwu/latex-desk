@@ -89,7 +89,7 @@ async function test() {
   function reopen(root, input) {
     const info = run('inspect', input);
     assert.ok(info.candidates.includes(root));
-    core.recordOpened({root, input:info.input, project:info.project});
+    return core.recordOpened({root, input:info.input, project:info.project}, true);
   }
   reopen(main, paper);
   reopen(other, paper);
@@ -113,6 +113,50 @@ async function test() {
   assert.equal(row(index(base), nested).group, '');
   run('group-project', other, '', 'one', base);
   assert.equal(row(index(base), other).group, '');
+
+  // A manual name equal to the folder name is still an explicit choice.
+  // A project-wide rename affects both registered mains, not a nested project.
+  const beforeRename = fs.readFileSync(recents);
+  rows = run('rename-recent', main, 'Article A', 'one', base);
+  assert.equal(row(rows, main).hasDisplayName, true);
+  assert.equal(row(rows, other).hasDisplayName, false);
+  rows = run('rename-recent', other, '  稿件 A  ', 'folder', base);
+  assert.deepEqual(rows, run('recents'));
+  assert.deepEqual(rows.filter(item => item.hasDisplayName).map(item => item.root).sort(), [main, other].sort());
+  assert.equal(row(rows, main).name, '稿件 A');
+  assert.equal(row(rows, other).name, '稿件 A');
+  assert.equal(row(rows, nested).name, 'Subpaper');
+  assert.equal(row(rows, b).name, 'Article B');
+  assert.equal(row(rows, external).hasDisplayName, false);
+  assert.deepEqual(fs.readFileSync(recents), beforeRename);
+  const aliases = path.join(home, 'project-names.json');
+  const sharedNames = fs.readFileSync(aliases);
+  assert.throws(() => run('rename-recent', main, 'Wrong', 'all', base), /folder/);
+  assert.throws(() => run('rename-recent', main, 'Wrong', 'folder'), /library/);
+  assert.throws(() => run('rename-recent', main, 'Wrong\nTitle', 'folder', base), /one line/);
+  assert.throws(() => run('rename-recent', external, 'Wrong', 'one', base), /no longer/);
+  assert.throws(() => run('rename-recent', external, 'Wrong', 'folder', base), /no longer/);
+  assert.deepEqual(fs.readFileSync(aliases), sharedNames);
+  const openedTitle = reopen(main, paper);
+  assert.equal(openedTitle.hasDisplayName, true);
+  assert.equal(openedTitle.name, '稿件 A');
+  rows = run('rename-recent', other, '', 'one', base);
+  assert.equal(row(rows, main).name, '稿件 A');
+  assert.equal(row(rows, other).name, 'Article A');
+  assert.equal(reopen(other, paper).hasDisplayName, false);
+  // A registered sibling might have disappeared or been replaced by a link.
+  move(other, other + '.bak');
+  rows = run('rename-recent', main, 'Main only', 'folder', base);
+  assert.equal(row(rows, other).hasDisplayName, false);
+  fs.symlinkSync(external, other);
+  assert.throws(() => run('rename-recent', other, 'Wrong', 'folder', base), /no longer/);
+  rows = run('rename-recent', main, 'Main again', 'folder', base);
+  assert.equal(row(rows, other).hasDisplayName, false);
+  fs.unlinkSync(other);
+  move(other + '.bak', other);
+  run('rename-recent', other, 'Supplement', 'one', base);
+  rows = run('rename-recent', main, '  ', 'folder', base);
+  assert.ok([main, other].every(root => row(rows, root).name === 'Article A' && !row(rows, root).hasDisplayName));
   run('rename-recent', main, 'A manuscript');
   run('forget-recent', main);
   run('forget-recent', external);
@@ -121,6 +165,7 @@ async function test() {
   assert.ok(!row(rows, main).opened && row(rows, main).inLibrary && row(rows, main).favorite);
   assert.equal(row(rows, main).group, 'Drafts');
   assert.equal(row(rows, main).name, 'A manuscript');
+  assert.equal(row(rows, other).hasDisplayName, false);
   assert.ok(fs.existsSync(external) && fs.existsSync(main));
   fs.unlinkSync(b);
   assert.equal(row(index(base), b).inLibrary, false);
@@ -147,6 +192,8 @@ async function test() {
   assert.equal(row(rows, file(trashed)).favorite, true);
   assert.equal(core.read(grant(file(trashed))), file(trashed));
   assert.throws(() => run('group-project', file(trashed), 'Wrong', 'folder', base), /no longer/);
+  assert.throws(() => run('rename-recent', file(trashed), 'Wrong', 'folder', base), /no longer/);
+  assert.throws(() => run('rename-recent', file(trashed), '', 'one', base), /no longer/);
   assert.throws(() => run('favorite-project', file(trashed), '0', base), /no longer/);
   run('rename-group', 'Drafts', 'Revised', base);
   rows = index(base);
@@ -187,6 +234,8 @@ async function test() {
   rows = index(destination);
   assert.equal(row(rows, file(restored)).stableId, originalId);
   assert.equal(row(rows, file(restored)).name, 'A manuscript');
+  assert.equal(row(rows, file(restored)).hasDisplayName, true);
+  assert.equal(row(rows, path.join(restored, 'another.tex')).name, 'Article A 2');
   assert.ok(rows.filter(item => item.root.startsWith(restored + '/')).every(item =>
     item.inLibrary && !item.trashed && !Object.hasOwn(item, 'trashOrigin')));
   assert.equal(core.read(file(origin)), 'Existing files must stay.');
@@ -199,6 +248,18 @@ async function test() {
   move(empty, movedEmpty);
   run('relocate-library', empty, movedEmpty, '1');
   assert.ok(index(movedEmpty).every(item => !item.inLibrary));
-  console.log('Physical library, recents, Trash, whole-library relocation, history, permissions and restore passed.');
+
+  // A former workspace can span several folders that are now independent
+  // inside a smaller library. Use the same project boundaries as its index.
+  const legacy = ['Paper', 'Notes'].map(name => put(file(path.join(movedEmpty, name))));
+  for (const root of legacy) core.recordOpened({root, input:temp, project:temp});
+  rows = index(movedEmpty);
+  assert.equal(row(rows, legacy[0]).project, path.dirname(legacy[0]));
+  assert.equal(row(rows, legacy[1]).name, 'Notes');
+  run('rename-recent', legacy[0], 'Paper title', 'folder', movedEmpty);
+  rows = index(movedEmpty);
+  assert.equal(row(rows, legacy[0]).name, 'Paper title');
+  assert.equal(row(rows, legacy[1]).hasDisplayName, false);
+  console.log('Physical library, scoped display names, recents, Trash, whole-library relocation, history, permissions and restore passed.');
 }
 test().finally(() => fs.rmSync(temp, {recursive:true, force:true}));

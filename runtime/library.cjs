@@ -160,10 +160,15 @@ module.exports = function library(home, atomic, hasDocumentClass, hash) {
     return {items, names, identities, identity};
   }
 
+  function displayName(item, names) {
+    const alias = names[item.root];
+    return {name: alias || path.basename(folder(item)), hasDisplayName: !!alias};
+  }
+
   function list({items, names}) {
     return items.map(item => ({
       ...item, input: item.input || item.root, project: folder(item), opened: item.opened || '',
-      name: names[item.root] || path.basename(folder(item)),
+      ...displayName(item, names),
       favorite: item.favorite === true, group: typeof item.group === 'string' ? item.group : ''
     }));
   }
@@ -222,9 +227,9 @@ module.exports = function library(home, atomic, hasDocumentClass, hash) {
       items.unshift({...previous, ...entry, ...identity(entry.root, previous), opened: new Date().toISOString()});
       return projectsFile;
     });
-    const name = state.names[entry.root] || path.basename(entry.project);
+    const title = displayName(state.items[0], state.names);
     const {stableId, previousRoots} = state.items[0];
-    return details ? {name, stableId, previousRoots} : name;
+    return details ? {...title, stableId, previousRoots} : title.name;
   }
 
   function addToLibrary(paths) {
@@ -274,9 +279,10 @@ module.exports = function library(home, atomic, hasDocumentClass, hash) {
       // Do not probe an external recent file: it may be on a disconnected
       // drive or belong to a different privacy domain.
       const inLibrary = modified !== undefined;
-      if (inLibrary && (!inside(base, item.project) || !inside(item.project, root))) {
+      if (inLibrary && item.project !== libraryFolder(base, item)) {
         item.project = path.dirname(root);
         item.input = root;
+        if (!item.hasDisplayName) item.name = path.basename(item.project);
       }
       return {...item, inLibrary, trashed, modified: modified || item.opened};
     });
@@ -289,12 +295,14 @@ module.exports = function library(home, atomic, hasDocumentClass, hash) {
     }));
   }
 
-  function renameRecent(root, name) {
+  function renameRecent(root, name, scope = 'one', directory) {
     name = label(name, 'display name');
+    if (scope === 'folder' && directory === undefined) throw Error('Choose the current library folder.');
     return list(update(({items, names}) => {
-      find(items, root);
-      if (name) names[root] = name;
-      else delete names[root];
+      for (const item of projectMembers(items, root, scope, directory)) {
+        if (name) names[item.root] = name;
+        else delete names[item.root];
+      }
       return aliasesFile;
     }));
   }
@@ -308,20 +316,40 @@ module.exports = function library(home, atomic, hasDocumentClass, hash) {
     }).items;
   }
 
+  // Match the boundaries shown in the index even for old workspace records
+  // whose original project folder is outside the current physical library.
+  function libraryFolder(base, item) {
+    const project = folder(item);
+    return inside(base, project) && inside(project, item.root) ? project : path.dirname(item.root);
+  }
+
   // Older clients have a single global catalog. The physical library UI
   // passes its location to constrain mutations to live, non-Trash records.
   function libraryScope(directory) {
-    if (directory === undefined) return () => true;
+    if (directory === undefined) return {eligible: () => true, projectOf: folder};
     const base = storageFolder(directory, home);
     const device = fs.statSync(base).dev;
-    return item => !item.trashOrigin && managedFile(base, device, item.root);
+    return {
+      eligible: item => !item.trashOrigin && managedFile(base, device, item.root),
+      projectOf: item => libraryFolder(base, item)
+    };
+  }
+
+  function projectMembers(items, root, scope, directory) {
+    if (!['one', 'folder'].includes(scope)) throw Error('Choose a project or its folder.');
+    const target = find(items, root);
+    const {eligible, projectOf} = libraryScope(directory);
+    if (!eligible(target)) throw Error('This project is no longer in the library.');
+    if (scope === 'one') return [target];
+    const project = projectOf(target);
+    return items.filter(item => item === target || (projectOf(item) === project && eligible(item)));
   }
 
   function favoriteProject(root, flag, directory) {
     if (!['0', '1'].includes(flag)) throw Error('Choose whether to favorite this project.');
     return list(update(({items}) => {
       const target = find(items, root);
-      if (!libraryScope(directory)(target)) throw Error('This project is no longer in the library.');
+      if (!libraryScope(directory).eligible(target)) throw Error('This project is no longer in the library.');
       target.favorite = flag === '1';
       return projectsFile;
     }));
@@ -329,14 +357,8 @@ module.exports = function library(home, atomic, hasDocumentClass, hash) {
 
   function groupProject(root, name, scope, directory) {
     name = label(name, 'group name');
-    if (!['one', 'folder'].includes(scope)) throw Error('Choose a project or its folder.');
     return list(update(({items}) => {
-      const eligible = libraryScope(directory);
-      const target = find(items, root);
-      if (!eligible(target)) throw Error('This project is no longer in the library.');
-      for (const item of items) {
-        if (item === target || (scope === 'folder' && folder(item) === folder(target) && eligible(item))) item.group = name;
-      }
+      for (const item of projectMembers(items, root, scope, directory)) item.group = name;
       return projectsFile;
     }));
   }
@@ -344,7 +366,7 @@ module.exports = function library(home, atomic, hasDocumentClass, hash) {
   function renameGroup(old, name, directory) {
     name = label(name, 'group name');
     return list(update(({items}) => {
-      const eligible = libraryScope(directory);
+      const {eligible} = libraryScope(directory);
       const members = items.filter(item => old && item.group === old && eligible(item));
       if (!members.length) throw Error('This group is no longer in the library.');
       for (const item of members) item.group = name;

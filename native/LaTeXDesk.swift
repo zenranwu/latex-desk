@@ -58,8 +58,11 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showProjects()
-        return true
+        // A Dock click activates the current workspace. It is not a Home command.
+        // Leave visible windows (including sheets and the guide) in AppKit's order.
+        if flag { return true }
+        restoreWorkspace()
+        return false
     }
     func application(_ application: NSApplication, open urls: [URL]) {
         if window == nil {
@@ -222,19 +225,30 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         (window as? ProjectBrowser)?.importButton.isEnabled = !busy
     }
     @objc func renameRecent(_ sender: Any?) {
-        guard !busy, let row = selectedProject(sender), let root = row["root"] as? String else { return }
+        guard !busy, let row = selectedProject(sender), let root = row["root"] as? String,
+              let project = row["project"] as? String, row["trashed"] as? Bool != true else { return }
+        let count = recents.filter { $0["project"] as? String == project && $0["trashed"] as? Bool != true }.count
         let alert = NSAlert()
-        alert.messageText = "Edit Display Name"
-        alert.informativeText =
-            "Choose a display name for LaTeX Desk. The actual file and folder names will stay the same."
+        alert.messageText = "Rename Manuscript"
+        alert.informativeText = "Choose a title for “" + (root as NSString).lastPathComponent
+            + "” in the library and tabs. Files and folders on disk will keep their names."
         alert.addButton(withTitle: "Rename")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Use Folder Name")
+        let form = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: count > 1 ? 58 : 28))
         let field = NSTextField(string: row["name"] as? String ?? "")
-        field.frame = NSRect(x: 0, y: 0, width: 420, height: 26)
-        field.placeholderString = "Project display name"
-        field.setAccessibilityLabel("Project display name")
-        alert.accessoryView = field
+        field.frame = NSRect(x: 0, y: form.bounds.height - 27, width: 420, height: 26)
+        field.placeholderString = "Manuscript title"
+        field.setAccessibilityLabel("Manuscript title")
+        form.addSubview(field)
+        let all = NSButton(checkboxWithTitle: "Apply to all \(count) manuscripts in this project", target: nil, action: nil)
+        all.state = .off
+        if count > 1 {
+            all.frame = NSRect(x: 0, y: 0, width: 420, height: 23)
+            all.toolTip = "Replace all manuscript titles in “" + (project as NSString).lastPathComponent + "”"
+            form.addSubview(all)
+        }
+        alert.accessoryView = form
         alert.window.initialFirstResponder = field
         busy = true
         updateRecentActions()
@@ -243,20 +257,25 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
                 self.finish()
                 return
             }
-            let name =
-                answer == .alertThirdButtonReturn
-                ? "" : field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = answer == .alertThirdButtonReturn ? "" : field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if answer == .alertFirstButtonReturn && name.isEmpty {
                 self.finish()
-                self.failure("Enter a display name, or choose Use Folder Name.")
+                self.failure("Enter a title, or choose Use Folder Name.")
                 return
             }
-            self.call(["rename-recent", root, name]) { value in
+            let scope = all.state == .on ? "folder" : "one"
+            self.call(["rename-recent", root, name, scope, self.libraryRoot.path]) { value in
                 self.finish()
-                if value != nil {
-                    self.refreshRecents()
-                    self.status.stringValue = "Display name updated."
+                guard let rows = value as? [Payload] else { return }
+                for entry in rows {
+                    guard let file = entry["root"] as? String, let paper = self.documents[file],
+                          let title = entry["name"] as? String, let custom = entry["hasDisplayName"] as? Bool,
+                          paper.info.name != title || paper.info.hasDisplayName != custom else { continue }
+                    paper.setDisplayName(title, custom: custom)
                 }
+                if self.window.isVisible { self.prepareLibrary() }
+                self.refreshRecents()
+                self.status.stringValue = "Manuscript title updated."
             }
         }
     }

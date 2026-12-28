@@ -15,7 +15,7 @@ enum BrowserPalette {
 
 enum LibrarySection { case all, favorites, trash }
 final class ProjectBrowser: NSWindow {
-    let openPapers = NSSegmentedControl()
+    let openPapers = LibraryTabBar()
     var papersHeight: NSLayoutConstraint!
     var paperRoots = [String]()
     let search = NSSearchField()
@@ -42,6 +42,15 @@ final class ProjectBrowser: NSWindow {
     var revealRoot: String?
     var libraryIssue: String?
     var openSelection: (() -> Void)?
+
+    override func performClose(_ sender: Any?) {
+        if sender is NSMenuItem, attachedSheet == nil,
+           let tab = openPapers.tabs.first(where: { $0.selected }) {
+            tab.dismiss()
+            return
+        }
+        super.performClose(sender)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -184,7 +193,7 @@ extension DeskApp: NSSearchFieldDelegate, NSMenuDelegate {
         card.layer?.borderColor = Ink.line.cgColor
         card.layer?.borderWidth = 1
         card.layer?.cornerRadius = 8
-        let columns = LibraryHeader(browser)
+        let columns = LibraryHeader(browser, table: table)
         for button in [browser.titleSort, browser.dateSort] {
             button.isBordered = false
             button.font = .systemFont(ofSize: 13, weight: .semibold)

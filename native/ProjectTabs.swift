@@ -4,17 +4,14 @@ import Cocoa
 // the tabs, including their appearance, width, reordering, closing and "+".
 extension DeskApp: NSWindowDelegate {
     func configureHome(_ browser: ProjectBrowser) {
-        NSWindow.allowsAutomaticWindowTabbing = false
+        // Disabling this globally also suppresses AppKit's single-paper tab
+        // (and its close button). Only keep Home out of the tab group.
+        NSWindow.allowsAutomaticWindowTabbing = true
         browser.tabbingMode = .disallowed
         browser.delegate = self
         let picker = browser.openPapers, host = browser.contentView!
-        picker.trackingMode = .selectOne
-        picker.segmentDistribution = .fillEqually
-        picker.segmentStyle = .texturedSquare
-        picker.font = NSFont.systemFont(ofSize: 12)
-        picker.target = self
-        picker.action = #selector(switchFromLibrary(_:))
-        picker.setAccessibilityLabel("Open manuscripts")
+        picker.plus.target = self
+        picker.plus.action = #selector(newWindowForTab(_:))
         picker.translatesAutoresizingMaskIntoConstraints = false
         picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         picker.isHidden = true
@@ -33,8 +30,7 @@ extension DeskApp: NSWindowDelegate {
     func attachManuscript(_ paper: Manuscript) {
         guard let editor = paper.ui.window, let browser = window as? ProjectBrowser else { return }
         editor.tabbingIdentifier = "LaTeXDesk.Manuscripts"
-        editor.tab.title = paper.info.name + "  ·  " + (paper.info.master as NSString).lastPathComponent
-        editor.tab.toolTip = paper.info.root
+        paper.setDisplayName(paper.info.name, custom: paper.info.hasDisplayName == true)
         let accessory = NSTitlebarAccessoryViewController()
         accessory.layoutAttribute = .left
         let home = NSButton(image: NSImage(systemSymbolName: "house", accessibilityDescription: "Home")!,
@@ -52,7 +48,7 @@ extension DeskApp: NSWindowDelegate {
         let previous = frontPaper(excluding: editor)
         browser.paperRoots.append(paper.info.root)
         if let previous, let group = previous.tabGroup {
-            group.addWindow(editor)
+            if !group.windows.contains(editor) { group.addWindow(editor) }
             group.selectedWindow = editor
         } else if browser.isVisible {
             editor.setFrame(browser.frame, display: false)
@@ -72,7 +68,10 @@ extension DeskApp: NSWindowDelegate {
     // their actual tab order without consuming a tab or displaying Home twice.
     func prepareLibrary() {
         guard let browser = window as? ProjectBrowser else { return }
-        let current = frontPaper()
+        let front = frontPaper()
+        // A hidden tab can receive a focus callback during a group change.
+        // The group's actual selection determines which title stays highlighted.
+        let current = front?.tabGroup?.selectedWindow ?? front
         if !browser.isVisible, let current, !current.styleMask.contains(.fullScreen) {
             browser.setFrame(current.frame, display: false)
         }
@@ -82,21 +81,40 @@ extension DeskApp: NSWindowDelegate {
             roots = order + roots.filter { !order.contains($0) }
         }
         browser.paperRoots = roots
-        let picker = browser.openPapers
-        picker.segmentCount = roots.count
-        picker.selectedSegment = -1
-        for (i, path) in roots.enumerated() {
-            picker.setLabel(documents[path]?.ui.window?.tab.title ?? (path as NSString).lastPathComponent, forSegment: i)
-            picker.setToolTip(path, forSegment: i)
-        }
-        picker.isHidden = roots.isEmpty
+        browser.openPapers.update(windows: roots.compactMap { documents[$0]?.ui.window },
+                                  current: current, desk: self)
         browser.papersHeight.constant = roots.isEmpty ? 0 : 28
     }
 
-    @objc private func switchFromLibrary(_ picker: NSSegmentedControl) {
-        guard let browser = window as? ProjectBrowser, browser.paperRoots.indices.contains(picker.selectedSegment),
-              let editor = documents[browser.paperRoots[picker.selectedSegment]]?.ui.window else { return }
-        activateEditor(editor)
+    // Only called when AppKit has no visible window to bring forwards.
+    // A minimized library takes precedence over the editors underneath it.
+    func restoreWorkspace() {
+        guard let browser = window as? ProjectBrowser, !quitting else { return }
+        if browser.isMiniaturized || browser.isVisible {
+            if browser.isMiniaturized { browser.deminiaturize(nil) }
+            browser.makeKeyAndOrderFront(nil)
+        } else if let editor = frontPaper() {
+            activateEditor(editor.tabGroup?.selectedWindow ?? editor)
+        } else {
+            showProjects()
+        }
+    }
+
+    func closeFromLibrary(_ editor: NSWindow) {
+        guard let browser = window as? ProjectBrowser, browser.attachedSheet == nil,
+              !quitting, !movingProject, let paper = documents.values.first(where: { $0.ui.window === editor }),
+              !paper.closed else { return }
+        if editor.attachedSheet != nil {
+            activateEditor(editor)
+            return
+        }
+        // Let the same delegate handle autosave, conflicts and cancellation as
+        // the native tab's close button. Do not select the paper just to close it.
+        editor.performClose(nil)
+        if paper.closed && !documents.isEmpty {
+            prepareLibrary()
+            browser.makeKeyAndOrderFront(nil)
+        }
     }
 
     func activateEditor(_ editor: NSWindow) {

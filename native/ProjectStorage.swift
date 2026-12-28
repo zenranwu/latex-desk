@@ -184,7 +184,7 @@ extension DeskApp {
         case .copy:
             detail = "LaTeX Desk will save edits and copy the entire folder, including hidden files. The original stays in place. The copy starts with its own history and MCP off."
         case .rename:
-            detail = "This changes the actual folder name for all manuscripts inside. Display names stay unchanged. LaTeX Desk will save and close affected tabs."
+            detail = "This renames the folder on disk for every manuscript inside. Custom titles stay unchanged. To change only one title, choose Rename Manuscript instead. LaTeX Desk will save and close affected tabs."
         default:
             detail = "This moves the entire folder, including other manuscripts, subfolders and hidden files. Close other editors first. LaTeX Desk will save and close affected tabs."
         }

@@ -2,6 +2,37 @@ import Cocoa
 
 private typealias Ink = BrowserPalette
 
+// The library index and sort order keep their original ISO timestamps.
+enum ProjectModified {
+    private static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let seconds = ISO8601DateFormatter()
+    private static let absolute: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .autoupdatingCurrent
+        f.dateFormat = "MMM d, yyyy"
+        return f
+    }()
+
+    static func parse(_ raw: String) -> Date? {
+        fractional.date(from: raw) ?? seconds.date(from: raw)
+    }
+
+    static func label(for date: Date, at now: Date) -> String {
+        let age = now.timeIntervalSince(date)
+        // Allow slight clock skew. Don't describe future timestamps as past edits.
+        guard age > -60, age < 7 * 86_400 else { return absolute.string(from: date) }
+        if age < 60 { return "Just now" }
+        let (unit, duration) = age < 3600 ? ("minute", 60) : age < 86_400 ? ("hour", 3600) : ("day", 86_400)
+        let count = Int(age) / duration
+        return "\(count) \(unit)\(count == 1 ? "" : "s") ago"
+    }
+}
+
 // Share column positions between the header and the recycled table rows.
 private struct ProjectColumns {
     let folder, file, modified, titleEnd: CGFloat
@@ -18,7 +49,10 @@ final class LibraryHeader: NSView {
     private let title, date: NSButton
     private let file = NSTextField(labelWithString: "Main file")
     private let folder = NSTextField(labelWithString: "Folder")
-    init(_ b: ProjectBrowser) {
+    private weak var table: NSTableView?
+    private var clock: Timer?
+    init(_ b: ProjectBrowser, table: NSTableView) {
+        self.table = table
         title = b.titleSort
         date = b.dateSort
         super.init(frame: .zero)
@@ -29,6 +63,36 @@ final class LibraryHeader: NSView {
         for v in [title, date, file, folder] { addSubview(v) }
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { clock?.invalidate() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            center.addObserver(self, selector: #selector(updateClock), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        updateClock()
+    }
+
+    @objc private func updateClock() {
+        clock?.invalidate()
+        clock = nil
+        guard window?.occlusionState.contains(.visible) == true else { return }
+        refreshModifiedDates(at: Date())
+        clock = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            self?.refreshModifiedDates(at: Date())
+        }
+        clock?.tolerance = 2
+    }
+
+    // Only update cells already on screen. A reload would disturb selection and scrolling.
+    func refreshModifiedDates(at now: Date) {
+        table?.enumerateAvailableRowViews { row, _ in
+            (row.view(atColumn: 0) as? LibraryRow)?.refreshModified(at: now)
+        }
+    }
+
     override func layout() {
         super.layout()
         let c = ProjectColumns(bounds.width)
@@ -52,18 +116,7 @@ private final class LibraryRow: NSTableCellView {
     private let badge = NSView()
     private var tracking: NSTrackingArea?
     private var revealed = false
-    private static let iso: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let date: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        f.doesRelativeDateFormatting = true
-        return f
-    }()
+    private var modifiedAt: Date?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -137,6 +190,11 @@ private final class LibraryRow: NSTableCellView {
         rule.frame = NSRect(x: 0, y: isFlipped ? bounds.height-1 : 0, width: width, height: 1)
     }
 
+    func refreshModified(at now: Date) {
+        let text = modifiedAt.map { ProjectModified.label(for: $0, at: now) } ?? "—"
+        if modified.stringValue != text { modified.stringValue = text }
+    }
+
     func show(_ row: Payload, desk: DeskApp) {
         let root = row["root"] as? String ?? ""
         let group = row["group"] as? String ?? ""
@@ -161,10 +219,9 @@ private final class LibraryRow: NSTableCellView {
         if !group.isEmpty { tag.addAttribute(.foregroundColor, value: Ink.tag(group), range: NSRange(location: 0, length: 1)) }
         tagLabel.attributedStringValue = tag
         tagLabel.lineBreakMode = .byTruncatingTail
-        if let raw = row["modified"] as? String, let date = Self.iso.date(from: raw) {
-            modified.stringValue = Self.date.string(from: date)
-            modified.toolTip = DateFormatter.localizedString(from: date, dateStyle: .full, timeStyle: .medium)
-        } else { modified.stringValue = "—"; modified.toolTip = nil }
+        modifiedAt = (row["modified"] as? String).flatMap(ProjectModified.parse)
+        modified.toolTip = modifiedAt.map { DateFormatter.localizedString(from: $0, dateStyle: .full, timeStyle: .long) }
+        refreshModified(at: Date())
         star.image = NSImage(systemSymbolName: trashed ? "arrow.uturn.backward" : favorite ? "star.fill" : "star",
                              accessibilityDescription: trashed ? "Restore" : hint)
         star.toolTip = trashed ? "Restore project" : hint
@@ -329,11 +386,11 @@ extension DeskApp {
         action("Project Files…", #selector(libraryFiles(_:)))
         action("Show in Finder", #selector(revealMainFile(_:)))
         menu.addItem(.separator())
-        action("Move Project…", #selector(moveProject(_:)))
+        action("Rename Manuscript…", #selector(renameRecent(_:)))
         action("Rename Folder…", #selector(renameProjectFolder(_:)))
+        action("Move Project…", #selector(moveProject(_:)))
         action("Copy Project…", #selector(copyProject(_:)))
         menu.addItem(.separator())
-        action("Edit Display Name…", #selector(renameRecent(_:)))
         action("Set Tag…", #selector(assignGroup(_:)))
         menu.addItem(.separator())
         action("Copy Main File Path", #selector(copyMainPath(_:)))

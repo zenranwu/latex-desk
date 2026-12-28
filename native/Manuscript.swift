@@ -1,8 +1,11 @@
 import Cocoa
 
 struct Project: Decodable {
-    let id, name, root, project, master, selected, manifestFile, session, preview, final: String
+    let id: String
+    var name: String
+    let root, project, master, selected, manifestFile, session, preview, final: String
     let files: [String]
+    var hasDisplayName: Bool? = nil
     var stableId: String? = nil
     var previousRoots: [String]? = nil
     var access: URL { URL(fileURLWithPath: session).appendingPathComponent("mcp-access") }
@@ -44,7 +47,7 @@ struct Project: Decodable {
 
 final class Manuscript {
     unowned let app: DeskApp
-    let info: Project
+    private(set) var info: Project
     let ui: WritingWindow
     let worker: ManuscriptRuntime
     var files: [String]
@@ -84,6 +87,15 @@ final class Manuscript {
         let cursor = initial == restore ? position?["offset"] as? Int ?? 0 : 0
         ui.setFiles(files, selected: current)
         ui.setSource(saved, selection: NSRange(location: max(0, min(cursor, saved.utf16.count)), length: 0))
+    }
+
+    func setDisplayName(_ name: String, custom: Bool) {
+        info.name = name
+        info.hasDisplayName = custom
+        guard let window = ui.window else { return }
+        window.title = custom ? name : name + "  —  " + info.master
+        window.tab.title = custom ? name : name + "  ·  " + (info.master as NSString).lastPathComponent
+        window.tab.toolTip = info.root
     }
 
     func start() {

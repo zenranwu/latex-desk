@@ -4,9 +4,9 @@
 <h1 align="center">LaTeX Desk</h1>
 <p align="center">在 Mac 上写 LaTeX。把正文和补充材料放在相邻标签里，边写边看 PDF，随时回看改过的句子。</p>
 <p align="center">
-  <strong><a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.3/LaTeX-Desk-0.6.3-arm64.dmg">下载 0.6.3 · Apple Silicon</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.3/LaTeX-Desk-Examples-0.6.3.zip">下载示例项目</a>
-  &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.3">更新说明与校验值</a>
+  <strong><a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/LaTeX-Desk-0.6.4-arm64.dmg">下载 0.6.4 · Apple Silicon</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/LaTeX-Desk-Examples-0.6.4.zip">下载示例项目</a>
+  &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.4">更新说明与校验值</a>
 </p>
 
 ![Cavity optics 示例。正文和补充材料各有一个标签，左侧是 LaTeX 源码，右侧是编译后的公式和透射曲线。](docs/images/writing.png)
@@ -16,7 +16,7 @@
 需要 **Apple Silicon Mac、macOS 12 或更高版本、完整的 [MacTeX](https://tug.org/mactex/) 和 [Node.js 22+](https://nodejs.org/)**。默认使用原生 macOS 窗口，编辑、编译和查看历史都可以离线完成，无需 AI 账号。
 
 1. 打开 DMG，把 **LaTeX Desk** 拖入“应用程序”。升级前先保存稿件并退出旧版。首次使用默认项目库时，允许应用访问“文稿”文件夹。
-2. 在首页点击 **Import ZIP**，直接选择[示例包](https://github.com/zenranwu/latex-desk/releases/download/v0.6.3/LaTeX-Desk-Examples-0.6.3.zip)，无需解压。已有项目可点 **Open .tex…** 打开主文件。
+2. 在首页点击 **Import ZIP**，直接选择[示例包](https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/LaTeX-Desk-Examples-0.6.4.zip)，无需解压。已有项目可点 **Open .tex…** 打开主文件。
 3. 打开 **Cavity optics** 的 `main.tex`，核对来源并确认信任。修改图注，停笔约一秒会自动保存。按 **⌘S** 重新编译，看到 **PDF up to date** 后双击 PDF 中的图注，即可跳回源码。
 
 [三个示例的操作说明](examples/README.md) · 应用内的 **Help → User Guide** 提供可搜索的中文图文手册，按 **⌘F** 可以查找按钮名。
@@ -24,7 +24,7 @@
 <details>
 <summary>安装包校验、运行环境与兼容模式</summary>
 
-安装包采用 ad-hoc 签名，尚未经过 Apple 公证。可将 DMG、示例 ZIP 和 [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.3/SHA256SUMS.txt) 下载到同一文件夹，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt`。
+安装包采用 ad-hoc 签名，尚未经过 Apple 公证。可将 DMG、示例 ZIP 和 [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/SHA256SUMS.txt) 下载到同一文件夹，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt`。
 
 应用会在 `/opt/homebrew/bin/node` 或 `/usr/local/bin/node` 查找 Node.js，也可使用本机 VS Code 的后台 Node 运行时。安装包不包含 MacTeX、Node.js 或 VS Code。
 
@@ -34,13 +34,16 @@
 
 ## 同一个项目，分别编译正文和补充材料
 
-**All projects** 只列出库内稿件。单击文件名打开，按 **⌘0** 或点窗口左上角的小房子回到首页，再打开同一项目的 `supplement.tex`。两个标签分别保留光标和 PDF 位置。首页顶部也能切回已打开的稿件。
+**All projects** 只列出库内稿件。单击文件名打开，按 **⌘0** 或点窗口左上角的小房子回到首页，再打开同一项目的 `supplement.tex`。两个标签分别保留光标和 PDF 位置。首页顶部也能切回已打开的稿件。点击 Dock 图标会回到离开时的页面。点标签上的 **×** 可关闭稿件，包括最后一篇。
 
-![项目库中的文件夹、标签和收藏。同一项目的 main.tex 与 supplement.tex 分列两行。](docs/images/library.png)
+![项目库中的正文和补充材料各有独立标题，顶部保留打开的标签，右侧显示距上次修改的时间。](docs/images/library.png)
 
 | 想做什么 | 在哪里操作 |
 | --- | --- |
 | 从 Overleaf 迁入 | 下载源码，在目标文件夹点 **Import ZIP**。支持单个项目、多个 ZIP 和批量导出包。重名时新建独立目录。 |
+| 给正文和补充材料分别取名 | 右键稿件，选 **Rename Manuscript…**。改名后，标签只显示新标题。要一起改名可勾选 **Apply to all**。源文件名及引用保持不变。 |
+| 更改整个项目的文件夹名 | 选 **Rename Folder…**。这会改动磁盘上的目录名，已设置的稿件标题会保留。 |
+| 查看修改时间 | **Last modified** 最近七天按分钟、小时或天显示，悬停可查看完整时间。 |
 | 整理已有稿件 | 在 **Recent…** 右键项目，或在编辑器点 **Add to Library…**。确认后会移动**整个项目文件夹**，请先核对目录。仅打开外部稿件不会移动它。 |
 | 创建、整理和复制 | 用 **Folders +** 新建目录，**New project** 新建稿件。右键项目可移动、重命名、复制、打标签或移入 **Trash**。副本拥有独立历史和授权。 |
 | 管理项目里的文件 | **⇧⌘B** 打开 **Project Files**，可新建文件、创建子目录、复制和粘贴。 |

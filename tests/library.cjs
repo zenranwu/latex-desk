@@ -150,6 +150,8 @@ try {
   assert.deepEqual(call(...folders), rows);
   rows = call('group-project', supplement, 'Published', 'folder');
   assert.deepEqual(rows.filter(item => item.group === 'Published').map(item => item.root), [article, supplement]);
+  rows = call('rename-recent', supplement, 'Published article', 'folder', folder);
+  assert.deepEqual(rows.filter(item => item.name === 'Published article').map(item => item.root), [article, supplement]);
   assert.equal(fs.existsSync(path.join(home, 'projects')), false);
 
   // Inspect actual candidate paths, without compiling or launching any project.
@@ -182,16 +184,18 @@ try {
   fs.unlinkSync(extraRC);
   assert.equal(core.inspect(project).configurationKey, key);
 
-  const saved = fs.readFileSync(recents);
+  const saved = fs.readFileSync(recents), savedAliases = fs.readFileSync(aliases);
   const move = fs.renameSync;
   try {
     fs.renameSync = (from, to) => {
-      if (to === recents) throw Error('Simulated write failure');
+      if (to === recents || to === aliases) throw Error('Simulated write failure');
       move(from, to);
     };
     assert.throws(() => core.favoriteProject(article,'1'), /write failure/);
+    assert.throws(() => core.renameRecent(article, 'Not committed', 'folder', folder), /write failure/);
   } finally { fs.renameSync = move; }
   assert.deepEqual(fs.readFileSync(recents), saved);
+  assert.deepEqual(fs.readFileSync(aliases), savedAliases);
   assert.deepEqual(call('recents'), rows);
   fs.writeFileSync(recents, '[invalid');
   unchanged(['add-to-library', first], /Cannot read/);

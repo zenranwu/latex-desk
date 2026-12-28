@@ -4,8 +4,8 @@
 <key>CFBundleName</key><string>LaTeX Desk</string>
 <key>CFBundleDisplayName</key><string>LaTeX Desk</string>
 <key>CFBundleIdentifier</key><string>local.latexdesk.app</string>
-<key>CFBundleVersion</key><string>17</string>
-<key>CFBundleShortVersionString</key><string>0.6.3</string>
+<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleShortVersionString</key><string>0.6.4</string>
 <key>CFBundleExecutable</key><string>LaTeXDesk</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>

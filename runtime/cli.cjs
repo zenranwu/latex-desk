@@ -51,7 +51,7 @@ async function main(){
  if(action==='recents') return core.recentProjects();
  if(action==='library-index') return core.libraryIndex(args[0]);
  if(action==='forget-recent') return core.forgetRecent(args[0]);
- if(action==='rename-recent') return core.renameRecent(args[0],args[1]);
+ if(action==='rename-recent') return core.renameRecent(...args);
  if(action==='remove-recent') {core.removeRecent(args[0]);return core.recentProjects();}
  if(action==='favorite-project') return core.favoriteProject(...args);
  if(action==='group-project') return core.groupProject(...args);

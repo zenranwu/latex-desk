@@ -238,18 +238,58 @@ private final class ProbeApp: NSApplication {
         activeMain.ui.onAssistant?()
         let chat = activeMain.chat!
         chat.view.setDraft("Keep this note in the main paper.")
+        _ = desk.applicationShouldHandleReopen(app, hasVisibleWindows: true)
+        check(!browser.isVisible && mainView.tabGroup?.selectedWindow === mainView && chat.visible,
+              "Dock activation must preserve the selected tab and chat")
+        _ = desk.applicationShouldHandleReopen(app, hasVisibleWindows: false)
+        check(!browser.isVisible && mainView.tabGroup?.selectedWindow === mainView,
+              "Restoring a hidden document must not navigate Home")
         home.performClick(nil)
         wait("Home") { browser.isVisible && !browser.openPapers.isHidden }
-        check(browser.paperRoots == [supplement, main] && browser.openPapers.segmentCount == 2 &&
-              browser.openPapers.segmentDistribution == .fillEqually, "All open files accessible from Home")
+        _ = desk.applicationShouldHandleReopen(app, hasVisibleWindows: true)
+        browser.contentView!.layoutSubtreeIfNeeded()
+        let tabs = browser.openPapers.tabs
+        check(browser.isVisible && browser.paperRoots == [supplement, main] && tabs.count == 2 &&
+              tabs[0].editor === supplementView && tabs[1].editor === mainView &&
+              abs(tabs[0].frame.width - tabs[1].frame.width - 28) <= 1 && tabs[0].frame.height == 28 &&
+              tabs[1].selected && tabs[1].title.title == mainView.tab.title, "Native tab order, matching selection and widths on Home")
         check(!browser.titlebarAccessoryViewControllers.contains { $0.view.identifier?.rawValue == "libraryHome" },
               "No redundant Home button")
         try capture(browser,"workspace-home")
+        func rename(_ file: String, _ name: String, all: Bool = false) {
+            desk.renameRecent(item(file))
+            wait("manuscript title") { browser.attachedSheet != nil }
+            let prompt = browser.attachedSheet!
+            let form = views(prompt.contentView!)
+            let field = form.compactMap { $0 as? NSTextField }.first { $0.isEditable }!
+            let shared = form.compactMap { $0 as? NSButton }.first { $0.title.hasPrefix("Apply to all 2 manuscripts") }!
+            check(shared.state == .off, "Changing all titles is always opt-in")
+            prompt.makeFirstResponder(nil)
+            field.stringValue = name
+            if all { shared.state = .on }
+            browser.endSheet(prompt, returnCode: name.isEmpty ? .alertThirdButtonReturn : .alertFirstButtonReturn)
+            wait("renamed manuscript") {
+                !desk.busy && indexed(file)?["name"] as? String == (name.isEmpty ? "Transport" : name)
+                && indexed(file)?["hasDisplayName"] as? Bool == !name.isEmpty
+            }
+        }
+        rename(main, "Transport")
+        check(mainView.tab.title == "Transport" && supplementView.tab.title.contains("supplement.tex"),
+              "Even a custom title matching the folder shows alone")
+        rename(supplement, "Shared draft", all: true)
+        check(mainView.tab.title == "Shared draft" && supplementView.tab.title == "Shared draft", "Rename together")
+        rename(main, "", all: true)
+        check(mainView.tab.title.contains("main.tex") && supplementView.tab.title.contains("supplement.tex"), "Reset titles")
+        rename(supplement, "Supplementary notes")
+        rename(main, "Transport study")
+        check(mainView.title == "Transport study" && mainView.tab.title == mainView.title &&
+              supplementView.tab.title == "Supplementary notes" && mainView.tab.toolTip == main &&
+              browser.openPapers.tabs.map { $0.title.title } == ["Supplementary notes", "Transport study"] &&
+              activeMain.info.name == mainView.title && activeSupplement.info.name == supplementView.title,
+              "Independent titles on Home, native tabs and open manuscripts")
+        print("Single-title, batch rename, reset and live identity updates passed.")
         func choosePaper(_ index: Int) {
-            let picker = browser.openPapers
-            picker.selectedSegment = index
-            check(picker.selectedSegment == index, "Select a segment")
-            check(picker.sendAction(picker.action, to: picker.target), "Activate paper")
+            browser.openPapers.tabs[index].title.performClick(nil)
             check(!browser.isVisible, "Hide library on paper selection")
             check(mainView.tabGroup?.selectedWindow === originalOrder[index], "Selected the right tab")
         }
@@ -265,6 +305,7 @@ private final class ProbeApp: NSApplication {
         activeMain.ui.onAssistant?()
         desk.newWindowForTab(nil)
         wait("plus opens Home") { browser.isVisible }
+        browser.openPapers.plus.performClick(nil)
         check(browser.search.stringValue == main, "Preserve Home search")
         check(mainView.tabGroup?.windows == originalOrder && desk.documents.count == 2, "No extra Home tab")
         desk.openRow(0)
@@ -293,6 +334,7 @@ private final class ProbeApp: NSApplication {
         let reopened = open(movedMain)
         check(reopened.ui.mcpEnabled && reopened.info.previousRoots == [main] && reopened.info.stableId == stable,
               "Moved project and grant")
+        check(reopened.ui.window?.tab.title == "Transport study", "Custom title survives moving and reopening")
         let newFile = moved + "/new.tex"
         try "New text".write(toFile: newFile, atomically: true, encoding: .utf8)
         reopened.openProjectSource(newFile)
@@ -440,14 +482,46 @@ private final class ProbeApp: NSApplication {
         check(indexed(renamedMain)?["stableId"] as? String == beforeRename &&
             fm.fileExists(atPath: finalMain) && !fm.fileExists(atPath: copiedMain), "Renamed folder keeps ID and original")
         print("Editor library actions, physical folder rename and independent project copy passed.")
-        final.ui.window?.performClose(nil)
-        wait("Close active paper") { desk.documents[finalMain] == nil }
-        check(homeButton(restored.ui.window!).frame.width == 32, "Home stays small on last document")
-        restored.ui.window?.performClose(nil)
+        desk.showProjects()
+        wait("Close controls on Home") { browser.openPapers.tabs.count == 2 }
+        let uncommitted = restored.ui.editor.string + "\n% last change before closing on Home\n"
+        restored.ui.editor.string = uncommitted
+        let background = browser.openPapers.tabs.first { $0.editor === restored.ui.window }!
+        background.close.performClick(nil)
+        wait("Close background paper from Home") {
+            desk.documents[restoredOptics] == nil && browser.isVisible && browser.openPapers.tabs.count == 1
+        }
+        let savedOptics = try String(contentsOfFile: restoredOptics, encoding: .utf8)
+        check(savedOptics == uncommitted && desk.documents[finalMain] === final, "Save and close only the intended paper")
+        check(homeButton(final.ui.window!).frame.width == 32, "Home stays small on last document")
+        check(final.ui.window?.tabGroup?.isTabBarVisible == true, "Native tab remains visible after closing its neighbor")
+        try capture(browser,"workspace-last-home")
+        let last = browser.openPapers.tabs[0]
+        let approve = final.ui.shouldClose
+        final.ui.shouldClose = { false }
+        browser.performClose(NSMenuItem())
+        check(!final.closed && desk.documents.count == 1 && browser.isVisible, "Respect canceled close from Home")
+        final.ui.shouldClose = approve
+        last.close.performClick(nil)
+        wait("Close last tab from Home") {
+            desk.documents.isEmpty && browser.isVisible && browser.openPapers.isHidden && browser.papersHeight.constant == 0
+        }
+        let single = open(finalMain)
+        check(single.ui.window?.tabGroup?.isTabBarVisible == true && single.ui.window?.tab.title == "Transport study",
+              "A single editor still has its native tab with only the custom title")
+        try capture(single.ui.window!, "workspace-last-editor")
+        single.ui.window?.performClose(nil)
         wait("Last close returns to library") { desk.documents.isEmpty && browser.isVisible && browser.openPapers.isHidden }
+        browser.orderOut(nil)
+        _ = desk.applicationShouldHandleReopen(app, hasVisibleWindows: false)
+        check(browser.isVisible && desk.documents.isEmpty, "Dock opens library only when all documents are closed")
+        print("Dock activation, closing from Home, cancel, autosave and last tab passed.")
         desk.quitting = true
         for paper in Array(desk.documents.values) { paper.ui.window?.close() }
         browser.close()
+        var indexedAll = false
+        desk.libraryIndexing.notify(queue: .main) { indexedAll = true }
+        wait("index cleanup") { indexedAll }
         var drained = false
         if DeskHistory.finishPending({ drained = true }) { wait("history") { drained } }
     }

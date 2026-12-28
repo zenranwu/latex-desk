@@ -169,11 +169,11 @@ function setup(info,root,mode,resources,native=false) {
     mode:mode||previous.mode||'isolated',settings:info.settings,configs:info.configs,session,cache,output,
     preview,final:path.join(dir,base+'.pdf'),legacyPreview:previous.preview&&previous.preview!==preview?previous.preview:previous.legacyPreview,
     resources,tex:dep.tex,code:dep.code,recipe:previous.recipe||null,approved:previous.approved===true,configurationKey:info.configurationKey};
-  const {name,stableId,previousRoots} = library.recordOpened({root, input:info.input, name:path.basename(info.project),
+  const {name,hasDisplayName,stableId,previousRoots} = library.recordOpened({root, input:info.input, name:path.basename(info.project),
     project:info.project, mode:manifest.mode, configurationKey:info.configurationKey},true);
   Object.assign(manifest, {stableId, previousRoots});
   atomic(manifestFile,manifest);
-  if (native) return {...manifest, manifestFile, name};
+  if (native) return {...manifest, manifestFile, name, hasDisplayName};
   const settings={...info.settings,
     'window.title':base+' — LaTeX Desk${separator}${activeEditorShort}',
     'workbench.colorTheme':'Light Modern','workbench.preferredLightColorTheme':'Light Modern','window.autoDetectColorScheme':false,
