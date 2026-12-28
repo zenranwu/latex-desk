@@ -1,5 +1,13 @@
 # 维护设计
 
+## 0.5.1 一键配置 Codex
+
+用户点击 **Connect Codex** 后，`native/CodexConnection.swift` 在后台检查应用是否位于临时挂载路径，启动随包提供的 stdio 命令并验证 initialize 和 tools/list。此步骤不读取任何稿件。启动应用和打开稿件不会自动注册服务器。
+
+`native/CodexSetup.swift` 查找 ChatGPT 和 Codex 应用中的命令行工具，随后检查常见 CLI 安装路径。通过独立参数执行 `codex mcp get --json latex-desk`，确认缺项时调用 `codex mcp add`，再读回校验。配置写入全部由 Codex 执行。现有同名项已停用、存在自定义参数或与预期不符时不覆盖。仅当原路径已失效、原项是标准设置且用户确认时，才允许修复路径。进程输出有大小与时间上限，错误消息不包含配置内容。
+
+注册操作和窗口内的稿件授权相互独立。已在运行的客户端有时需要在设置里重启 MCP 服务。应用不会重启 Codex 或关闭当前会话。
+
 ## 0.5.0 原生写作窗口
 
 AppKit 启动器和写作窗口在同一个应用进程里。DeskApp 按主文件的真实路径保留 Manuscript，每个窗口管理一个可编辑的 UTF-8 源文件、PDFKit 预览和编译子进程。切换源文件、关窗和退出都会检查未保存修改。退出前等待历史队列。原生写作模式优先运行本机 Node，不创建 VS Code workspace，也不启动它的图形界面。没有独立 Node 时用 ELECTRON_RUN_AS_NODE 作为备用。选择兼容模式才进入下文的 Workshop 路径。

@@ -13,7 +13,13 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
     var quitting = false
     let legacyMode = NSButton(checkboxWithTitle: "Use VS Code for this project", target: nil, action: nil)
     var documents: [String: Manuscript] = [:]
+    let codexButton = NSButton()
+    var connectingCodex = false
+    #if DESK_BUTTON_PROBE
+    var resources: String { ProcessInfo.processInfo.environment["DESK_PROBE_RESOURCES"]! }
+    #else
     var resources: String { Bundle.main.resourcePath! }
+    #endif
     var code: String? {
         let paths = [
             ProcessInfo.processInfo.environment["LATEX_DESK_CODE"], "/Applications/Visual Studio Code.app",
@@ -142,7 +148,7 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         let hm = NSMenu(title: "Help")
         help.submenu = hm
         hm.addItem(withTitle: "User Guide", action: #selector(guide), keyEquivalent: "?").target = self
-        hm.addItem(withTitle: "Connect with MCP", action: #selector(mcpInfo), keyEquivalent: "").target = self
+        hm.addItem(withTitle: "Connect Codex", action: #selector(connectCodex), keyEquivalent: "").target = self
         NSApp.mainMenu = bar
     }
     func label(_ value: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSTextField {
@@ -412,34 +418,15 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         }
     }
     @objc func guide() { NSWorkspace.shared.open(URL(fileURLWithPath: resources + "/USER_GUIDE.html")) }
-    @objc func mcpInfo() {
-        let a = NSAlert()
-        a.messageText = "Connect LaTeX Desk to Codex"
-        a.informativeText =
-            "1. Add the local server once using the Terminal command below. Restart the MCP client.\n\n2. Open your manuscript here and switch on MCP in its writing window. Access is remembered by main file and ends when its window closes.\n\n3. Select a passage, then ask Codex to edit the selection and check the PDF. To identify one window explicitly, paste its MCP reference (⇧⌘C). Shared manuscripts are accessible to local MCP clients running under your account."
-        let command =
-            "codex mcp add latex-desk -- '"
-            + (resources + "/runtime/latex-desk-mcp").replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let field = NSTextField(wrappingLabelWithString: command)
-        field.frame = NSRect(x: 0, y: 0, width: 390, height: 62)
-        field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        field.isSelectable = true
-        a.accessoryView = field
-        a.addButton(withTitle: "Done")
-        a.addButton(withTitle: "Copy Command")
-        if a.runModal() == .alertSecondButtonReturn {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(command, forType: .string)
-        }
-    }
     @objc func about() {
         let a = NSAlert()
-        a.messageText = "LaTeX Desk 0.5.0"
+        a.messageText = "LaTeX Desk " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
         a.informativeText =
             "Native LaTeX editor and PDF preview for Apple Silicon. Local MacTeX compilation, source history and optional MCP access."
         a.runModal()
     }
 }
+#if !DESK_BUTTON_PROBE
 @main
 enum LaTeXDeskMain {
     static func main() {
@@ -450,3 +437,4 @@ enum LaTeXDeskMain {
         withExtendedLifetime(delegate) {}
     }
 }
+#endif

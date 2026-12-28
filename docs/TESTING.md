@@ -59,3 +59,14 @@ tests/native-edit.sh
 ```
 
 第二项启动真实应用、打包的 stdio 服务和 MacTeX。覆盖同名主文件、关闭共享、跨目录路径、版本冲突、重复段落选区、章节修改、排版结果提取、编译失败与恢复、外部写入、关窗及重开。可传入已安装的应用路径。第三项在独立 AppKit 测试宿主内验证未保存手改、拒绝写入、保存、撤销和撤销授权。两项均使用独立数据目录。测试不会替用户配置客户端。
+
+## 0.5.1 一键注册和图标
+
+在安装有 ChatGPT 或 Codex 命令行工具的 Mac 上构建应用后运行以下测试。
+
+```bash
+tests/codex-setup.sh
+tests/connect-button.sh
+```
+
+两项测试仅向独立临时的 HOME 和 CODEX_HOME 写入。第一项验证注册、重复检查、路径修复、冲突和超时。第二项操作真正的 AppKit 按钮并核对配置结果、停用项及其他用户设置。使用 macOS 的 iconutil 打包 16 到 1024 像素的图标，包含标准和 Retina 表示。仓库里的图标预览取自 `build/AppIcon.iconset/icon_256x256.png`。

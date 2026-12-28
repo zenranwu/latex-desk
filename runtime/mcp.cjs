@@ -99,7 +99,7 @@ async function dispatch(message) {
     case 'initialize': {
       const versions=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
       result={protocolVersion:versions.includes(params?.protocolVersion)?params.protocolVersion:versions[0],
-        capabilities:{tools:{}},serverInfo:{name:'latex-desk',version:'0.5.0'},instructions};
+        capabilities:{tools:{}},serverInfo:{name:'latex-desk',version:'0.5.1'},instructions};
       break;
     }
     case 'ping': result={}; break;

@@ -133,8 +133,11 @@ extension DeskApp: NSSearchFieldDelegate, NSMenuDelegate {
         let brand = NSStackView(views: [logo, title])
         brand.spacing = 9
 
-        func action(_ text: String, _ symbol: String, _ selector: Selector, _ shortcut: String = "") -> NSView {
-            let item = NSButton(title: " " + text, target: self, action: selector)
+        func action(_ text: String, _ symbol: String, _ selector: Selector,
+                    _ shortcut: String = "", button item: NSButton = NSButton()) -> NSView {
+            item.title = " " + text
+            item.target = self
+            item.action = selector
             item.setAccessibilityLabel(text)
             item.bezelStyle = .inline
             item.isBordered = false
@@ -163,10 +166,12 @@ extension DeskApp: NSSearchFieldDelegate, NSMenuDelegate {
             action("New Project…", "folder.badge.plus", #selector(newProject), "⇧⌘N")
         ])
         let support = NSStackView(views: [
-            action("Connect with MCP", "link", #selector(mcpInfo)),
+            action("Connect Codex", "link", #selector(connectCodex), button: codexButton),
             action("User Guide", "book", #selector(guide), "⌘?"),
             legacyMode
         ])
+        codexButton.toolTip = "Set up the LaTeX Desk MCP server in Codex. No manuscripts are shared automatically."
+        codexButton.contentTintColor = BrowserPalette.accent
         for group in [actions, support] {
             group.orientation = .vertical
             group.alignment = .leading
