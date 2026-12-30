@@ -22,7 +22,10 @@ final class ManuscriptWorkspace {
             self.text = text
             self.stamp = stamp
             self.revision = revision
-            lineCount = text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
+            // A trailing LF terminates the last line. Do not advertise
+            // another, empty page after it or for a completely empty file.
+            let unterminated = !text.isEmpty && text.utf8.last != 10
+            lineCount = text.utf8.reduce(unterminated ? 1 : 0) { $1 == 10 ? $0 + 1 : $0 }
         }
     }
     private let snapshots = NSCache<NSString, Snapshot>()
@@ -118,7 +121,23 @@ final class ManuscriptWorkspace {
         }
         let ns = text as NSString
         let lineCount = page.lineCount
-        guard startLine <= lineCount else { throw DeskError("Start line is past the end of this file.") }
+        // Chat reads are deferred until the model sees actual text. A guessed
+        // continuation outside the source only observes its bounds, never an
+        // excerpt or an edit grant. Direct workspace reads remain strict.
+        func boundary(_ message: String) throws -> Payload {
+            guard deferAccess else { throw DeskError(message) }
+            expected[path] = page.revision
+            var result: Payload = ["path": path, "revision": page.revision, "lineCount": lineCount,
+                                   "startLine": startLine, "startColumn": startColumn]
+            if startLine < lineCount {
+                result["endOfLine"] = true
+                result["nextLine"] = startLine + 1
+            } else {
+                result["endOfFile"] = true
+            }
+            return result
+        }
+        guard startLine <= lineCount else { return try boundary("Start line is past the end of this file.") }
         // Locate LF boundaries without allocating an array for every line.
         var start = 0
         if startLine > 1 {
@@ -135,12 +154,11 @@ final class ManuscriptWorkspace {
             let newline = ns.range(of: "\n", options: .literal, range: NSRange(location: end, length: ns.length - end))
             let next = newline.location == NSNotFound ? ns.length : NSMaxRange(newline)
             if number == startLine {
-                guard startColumn - 1 <= next - start,
-                      newline.location == NSNotFound || startColumn - 1 < next - start else {
-                    throw DeskError("Column outside the requested line.")
+                guard startColumn - 1 < next - start else {
+                    return try boundary("Column outside the requested line.")
                 }
                 start += startColumn - 1
-                guard Range(NSRange(location: start, length: 0), in: text) != nil else {
+                guard ns.rangeOfComposedCharacterSequence(at: start).location == start else {
                     throw DeskError("Choose a complete character boundary.")
                 }
             }

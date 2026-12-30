@@ -95,6 +95,47 @@ private final class ChatPlane: NSView {
     override var isFlipped: Bool { true }
 }
 
+/// Draw only the live input envelope. No microphone buffers or timer survive
+/// the recording. With Reduce Motion, show the current level without scrolling.
+private final class ChatWaveform: NSView {
+    private var bars = [CGFloat]()
+    private var reduceMotion = false
+
+    func reset() {
+        bars.removeAll()
+        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        needsDisplay = true
+    }
+
+    func push(_ value: Float) {
+        let level = CGFloat(value.isFinite ? min(1, max(0, value)) : 0)
+        let previous = bars.last ?? 0
+        bars.append(max(level, previous * 0.65))
+        if bars.count > 200 { bars.removeFirst() }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        if reduceMotion {
+            let track = NSRect(x: 0, y: bounds.midY - 2, width: bounds.width, height: 4)
+            ChatStyle.line.setFill()
+            NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
+            ChatStyle.accent.setFill()
+            NSRect(x: 0, y: track.minY, width: (bars.last ?? 0) * track.width, height: 4).fill()
+            return
+        }
+        let count = Int(bounds.width / 4)
+        for i in 0..<count {
+            let level = i < bars.count ? bars[bars.count - 1 - i] : 0
+            let height = 2 + level * (bounds.height - 2)
+            let rect = NSRect(x: bounds.maxX - CGFloat(i * 4) - 3, y: bounds.midY - height / 2, width: 2.5, height: height)
+            ChatStyle.accent.withAlphaComponent(level < 0.02 ? 0.25 : 1).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 1.25, yRadius: 1.25).fill()
+        }
+    }
+}
+
 /// Starter prompts only populate the composer. Sending always requires a separate action.
 private final class ChatStarter: NSButton {
     private let icon: NSImageView
@@ -494,7 +535,23 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     private var modelID = ""
     private var loadingModels = false
     private var dictation = WritingDictation()
-    private var speechLocale = ""
+    private let languageButton = NSButton()
+    private let waveform = ChatWaveform()
+    private let voiceState = ChatStyle.label("", 12.5, .medium, ChatStyle.accent)
+    private let voiceProgress = NSProgressIndicator()
+    private let cancelVoice = NSButton()
+    private let liveSpeech = NSTextView()
+    private let liveScroll = NSScrollView()
+    private var finishingSpeech = false
+    private var listening = false
+    private static let languageKey = "LaTeXDesk.DictationLanguage"
+    private static let languageChanged = Notification.Name("LaTeXDesk.DictationLanguageChanged")
+    private static let languages = [
+        (name: "Auto (中英自动)", short: "Auto", code: "mul"),
+        (name: "普通话", short: "中文", code: "zh-CN"),
+        (name: "English", short: "EN", code: "en-US")
+    ]
+    private var speechLocale = "mul"
     #if DICTATION_PROBE
     func injectDictation(_ source: WritingDictation) { dictation = source }
     #endif
@@ -572,7 +629,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         update()
     }
     func showModels(_ ids: [String]) {
-        guard !busy, !reviewing, !paused, window?.isKeyWindow == true else { return }
+        guard !busy, !reviewing, !paused, !dictation.isActive, window?.isKeyWindow == true else { return }
         let menu = NSMenu()
         for id in ids {
             let item = menu.addItem(withTitle: id, action: #selector(pickModel(_:)), keyEquivalent: "")
@@ -729,7 +786,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         ChatStyle.button(close, "Back to PDF", self, #selector(closeChat), image: "xmark")
         for view in [mark, heading, service, undo, reset, more, close, rule, messages, statusScroll, progress,
                      quickBar, composer, review, pausedBar, context, shortcut] as [NSView] { addSubview(view) }
-        for scroll in [messages, inputScroll, statusScroll] {
+        for scroll in [messages, inputScroll, statusScroll, liveScroll] {
             scroll.borderType = .noBorder
             scroll.drawsBackground = false
             scroll.hasVerticalScroller = true
@@ -779,7 +836,8 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         composer.layer?.shadowColor = NSColor.black.cgColor
         composer.layer?.shadowRadius = 6
         composer.layer?.shadowOpacity = 0.055
-        for view in [hint, inputScroll, scope, policy, modelPicker, effortPicker, multiAgent, mic, pause, send] as [NSView] { composer.addSubview(view) }
+        for view in [hint, inputScroll, scope, policy, modelPicker, effortPicker, multiAgent, languageButton,
+                     waveform, voiceState, voiceProgress, cancelVoice, liveScroll, mic, pause, send] as [NSView] { composer.addSubview(view) }
         ChatStyle.button(modelPicker, "Choose model", self, #selector(models), image: "chevron.down", title: " Model")
         modelPicker.imagePosition = .imageTrailing
         modelPicker.image = ChatStyle.symbol("chevron.down", size: 10)
@@ -796,6 +854,25 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         multiAgent.setAccessibilityHelp(multiAgent.toolTip)
         ChatStyle.panel(multiAgent, fill: .clear, radius: 8)
         ChatStyle.button(mic, "Dictate message", self, #selector(toggleMic), image: "mic")
+        ChatStyle.button(languageButton, "Dictation language", self, #selector(chooseLanguage), image: "chevron.down")
+        languageButton.imagePosition = .imageTrailing
+        languageButton.image = ChatStyle.symbol("chevron.down", size: 9)
+        languageButton.font = .systemFont(ofSize: 12, weight: .medium)
+        languageButton.refusesFirstResponder = true
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLanguage),
+            name: Self.languageChanged, object: nil)
+        refreshLanguage()
+        ChatStyle.button(cancelVoice, "Cancel dictation", self, #selector(cancelDictation), image: "xmark")
+        cancelVoice.refusesFirstResponder = true
+        mic.refusesFirstResponder = true
+        ChatStyle.text(liveSpeech, name: "Live transcript")
+        liveSpeech.textColor = ChatStyle.accent
+        liveScroll.documentView = liveSpeech
+        voiceProgress.style = .spinning
+        voiceProgress.controlSize = .small
+        voiceProgress.isDisplayedWhenStopped = false
+        waveform.wantsLayer = true
+        waveform.setAccessibilityLabel("Microphone level")
         ChatStyle.button(pause, "Pause request", self, #selector(pauseRequest), image: "pause.fill")
         ChatStyle.panel(pausedBar, fill: ChatStyle.cloud, radius: 12)
         ChatStyle.button(endTask, "End task", self, #selector(endPausedTask), title: "End task")
@@ -842,26 +919,41 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         reset.isEnabled = !locked
         composer.isHidden = reviewing || paused
         pausedBar.isHidden = !paused
-        mic.isHidden = busy
-        mic.image = ChatStyle.symbol(speaking ? "stop.circle.fill" : "mic", size: speaking ? 19 : 16)
+        mic.isHidden = busy || finishingSpeech
+        mic.isEnabled = !locked || (speaking && !finishingSpeech)
+        mic.image = ChatStyle.symbol(speaking ? "stop.circle.fill" : "mic", size: speaking ? 23 : 16)
         mic.contentTintColor = speaking ? ChatStyle.red : ChatStyle.secondary
         mic.toolTip = speaking ? "Finish dictation" : "Dictate message"
         mic.setAccessibilityLabel(mic.toolTip)
+        languageButton.isEnabled = !locked
+        languageButton.isHidden = busy
+        send.isHidden = speaking
+        cancelVoice.isHidden = !speaking
+        liveScroll.isHidden = !speaking || liveSpeech.string.isEmpty
+        waveform.isHidden = !speaking || !listening || finishingSpeech
+        voiceState.isHidden = !speaking
+        voiceState.stringValue = finishingSpeech ? "Transcribing…" : listening ? "Listening" : "Preparing…"
+        if speaking && waveform.isHidden { voiceProgress.startAnimation(nil) }
+        else { voiceProgress.stopAnimation(nil) }
         pause.isHidden = !busy || !canPause
         input.isEditable = !speaking
-        modelPicker.isHidden = modelID.isEmpty
+        inputScroll.isHidden = speaking && input.string.isEmpty
+        modelPicker.isHidden = speaking || modelID.isEmpty
         modelPicker.isEnabled = !locked && !loadingModels
+        effortPicker.isHidden = speaking || effortPicker.numberOfItems <= 1
         effortPicker.isEnabled = !locked
-        multiAgent.isHidden = !multiAgentAvailable || selectionOnly
+        multiAgent.isHidden = speaking || !multiAgentAvailable || selectionOnly
         multiAgent.isEnabled = !locked && !multiAgent.isHidden && !loadingModels
         let delegated = !multiAgent.isHidden && multiAgent.state == .on
         multiAgent.image = ChatStyle.symbol(delegated ? "person.2.fill" : "person.2", size: 13)
         multiAgent.contentTintColor = delegated ? ChatStyle.accent : ChatStyle.secondary
         multiAgent.layer?.backgroundColor = (delegated ? ChatStyle.pale : NSColor.clear).cgColor
-        shortcut.stringValue = delegated ? "May increase API costs" : "⇧ Return for a new line"
+        shortcut.stringValue = speaking ? "Esc to cancel" : delegated ? "May increase API costs" : "⇧ Return for a new line"
         review.isHidden = !reviewing
         apply.isEnabled = !busy && latestID != nil && (selectionReview?.canApply ?? true)
         discard.isEnabled = !busy
+        scope.isHidden = speaking
+        policy.isHidden = speaking
         scope.isEnabled = !locked
         policy.isEnabled = !locked && !selectionOnly
         policy.toolTip = selectionOnly ? "Selection edits always require review." : automatic ? "Apply proposed edits automatically" : "Review proposed edits before applying"
@@ -869,7 +961,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         scope.toolTip = selectionOnly ? "Use the passage selected in the editor" : "Work with the current project"
         hint.stringValue = beforeCustom != nil ? "Describe how to revise this selection…"
             : selectionOnly ? "Ask about the selected text…" : "Ask about this project…"
-        hint.isHidden = !input.string.isEmpty
+        hint.isHidden = speaking || !input.string.isEmpty
         send.image = ChatStyle.symbol(busy ? "stop.fill" : "arrow.up", size: busy ? 12 : 16)
         send.toolTip = busy ? "Stop generation" : "Send message"
         send.setAccessibilityLabel(send.toolTip)
@@ -932,19 +1024,31 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         } else {
             let textWidth = width - 32
             let required = ChatStyle.measure(input, width: textWidth).height
-            let shown = min(max(tight ? 37 : 54, required), min(155, floor(h * 0.23)))
+            let speaking = dictation.isActive
+            let draftMinimum: CGFloat = speaking ? 20 : tight ? 37 : 54
+            let shown = inputScroll.isHidden ? 0 : min(max(draftMinimum, required), min(155, floor(h * (speaking ? 0.16 : 0.23))))
+            let speechHeight = liveScroll.isHidden ? 0 : ChatStyle.measure(liveSpeech, width: textWidth).height
+            let speechShown = min(speechHeight, min(115, floor(h * 0.2)))
+            let gap: CGFloat = shown > 0 && speechShown > 0 ? 6 : 0
+            let languageWidth: CGFloat = width < 380 ? 50 : 56
             let hasModel = !modelPicker.isHidden
             let agentWidth: CGFloat = multiAgent.isHidden ? 0 : (width < 368 ? 32 : 112)
-            let twoRows = hasModel && width < (effortPicker.isHidden ? 496 : 594) + agentWidth
+            let oneRowWidth: CGFloat = hasModel ? (effortPicker.isHidden ? 496 : 594) : 318
+            let twoRows = !speaking && width < oneRowWidth + agentWidth + languageWidth
             let rowGap: CGFloat = twoRows ? 32 : 0
-            let height = shown + 58 + rowGap
+            let height = shown + gap + speechShown + 58 + rowGap
             bottom -= height
             composer.frame = NSRect(x: edge, y: bottom, width: width, height: height)
             hint.frame = NSRect(x: 14, y: 12, width: textWidth, height: 20)
             inputScroll.frame = NSRect(x: 16, y: 12, width: textWidth, height: shown)
             input.setFrameSize(NSSize(width: textWidth, height: max(required, shown)))
+            if !liveScroll.isHidden {
+                liveScroll.frame = NSRect(x: 16, y: 12 + shown + gap, width: textWidth, height: speechShown)
+                liveSpeech.setFrameSize(NSSize(width: textWidth, height: speechHeight))
+                liveSpeech.scrollToEndOfDocument(nil)
+            }
             let controlsY = height - 37
-            let available = width - (twoRows ? 20 : 88) - agentWidth
+            let available = width - (twoRows ? 20 : 88 + languageWidth) - agentWidth
             let left = min(111, floor(available * 0.48))
             let right = min(119, available - left)
             let top = controlsY - rowGap
@@ -954,12 +1058,19 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             multiAgent.frame = NSRect(x: min(width - 10 - agentWidth, policy.frame.maxX + 6),
                                       y: top, width: agentWidth, height: 26)
             let start = twoRows ? 12 : 18 + left + right + agentWidth
-            let room = width - 80 - start
+            let room = max(0, width - 80 - languageWidth - start)
             let effortWidth = effortPicker.isHidden ? 0 : min(97, floor(room * 0.46))
             let modelWidth = min(226, max(135, ceil(modelPicker.intrinsicContentSize.width) + 14), max(15, room - effortWidth - 5))
             modelPicker.frame = NSRect(x: start, y: controlsY, width: modelWidth, height: 26)
             effortPicker.frame = NSRect(x: start + modelWidth + 5, y: controlsY, width: effortWidth, height: 26)
-            mic.frame = NSRect(x: width - 76, y: height - 39, width: 30, height: 30)
+            languageButton.frame = NSRect(x: width - 76 - languageWidth, y: controlsY, width: languageWidth, height: 26)
+            mic.frame = NSRect(x: width - (speaking ? 42 : 76), y: height - 39, width: 30, height: 30)
+            cancelVoice.frame = NSRect(x: width - (finishingSpeech ? 42 : 76), y: height - 39, width: 30, height: 30)
+            voiceProgress.frame = NSRect(x: 15, y: height - 32, width: 16, height: 16)
+            let voiceX: CGFloat = waveform.isHidden ? 37 : 14
+            voiceState.frame = NSRect(x: voiceX, y: height - 34, width: ceil(voiceState.intrinsicContentSize.width) + 8, height: 20)
+            waveform.frame = NSRect(x: voiceState.frame.maxX + 10, y: height - 38,
+                                    width: max(0, languageButton.frame.minX - voiceState.frame.maxX - 20), height: 28)
             pause.frame = mic.frame
             send.frame = NSRect(x: width - 41, y: height - 41, width: 32, height: 32)
         }
@@ -1062,27 +1173,57 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     @objc private func visibilityChanged() {
         if window?.occlusionState.contains(.visible) != true { cancelDictation() }
     }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if dictation.isActive && event.keyCode == 53 {
+            cancelDictation()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
     @objc func cancelDictation() {
         guard dictation.isActive else { return }
         dictation.cancel()
+        clearRecording()
         setStatus("")
+    }
+    private func clearRecording() {
+        dictation.onLevel = nil
+        finishingSpeech = false
+        listening = false
+        waveform.reset()
+        liveSpeech.string = ""
+        refreshLanguage()
         update()
     }
     @objc private func toggleMic() {
         if dictation.isActive {
+            guard !finishingSpeech else { return }
+            finishingSpeech = true
+            update()
             dictation.stop()
             return
         }
         guard !busy, !reviewing, !paused, !input.hasMarkedText() else { return }
         let range = input.selectedRange()
         let original = input.string
-        let locale = speechLocale.isEmpty ? Locale.current : Locale(identifier: speechLocale)
-        setStatus("Dictation · Click the microphone again to finish.")
-        dictation.start(locale: locale, partial: { [weak self] text in
-            self?.setStatus(text)
+        setStatus("")
+        waveform.reset()
+        dictation.onLevel = { [weak self] level in
+            guard let self, self.dictation.isActive, !self.finishingSpeech else { return }
+            if !self.listening {
+                self.listening = true
+                self.update()
+            }
+            self.waveform.push(level)
+        }
+        dictation.start(locale: Locale(identifier: speechLocale), partial: { [weak self] text in
+            guard let self else { return }
+            self.liveSpeech.string = text
+            self.liveScroll.isHidden = false
+            self.needsLayout = true
         }, completion: { [weak self] result in
             guard let self else { return }
-            self.update()
+            self.clearRecording()
             switch result {
             case .success(let text):
                 let draft = self.input.string as NSString
@@ -1094,26 +1235,47 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             case .failure(let error): self.setStatus(error.localizedDescription)
             }
         })
+        if dictation.isActive { focus() }
         update()
     }
     @objc private func resetChat() { onReset?() }
+    private func languageMenu() -> NSMenu {
+        let languages = NSMenu()
+        languages.autoenablesItems = false
+        for entry in Self.languages {
+            let row = languages.addItem(withTitle: entry.name, action: #selector(language(_:)), keyEquivalent: "")
+            row.target = self
+            row.representedObject = entry.code
+            row.state = entry.code == speechLocale ? .on : .off
+            row.isEnabled = languageButton.isEnabled
+        }
+        return languages
+    }
+    @objc private func chooseLanguage() {
+        languageMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: languageButton.bounds.height), in: languageButton)
+    }
     @objc private func chatOptions() {
         let menu = NSMenu()
-        let languages = NSMenu()
-        for (name, code) in [("System language", ""), ("普通话", "zh-CN"), ("English", "en-US")] {
-            let row = languages.addItem(withTitle: name, action: #selector(language(_:)), keyEquivalent: "")
-            row.target = self
-            row.representedObject = code
-            row.state = code == speechLocale ? .on : .off
-        }
-        menu.addItem(withTitle: "Dictation language", action: nil, keyEquivalent: "").submenu = languages
+        menu.addItem(withTitle: "Dictation language", action: nil, keyEquivalent: "").submenu = languageMenu()
         menu.addItem(.separator())
         menu.addItem(withTitle: "Forget Project Access", action: #selector(revoke), keyEquivalent: "").target = self
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height), in: more)
     }
     @objc private func language(_ item: NSMenuItem) {
-        cancelDictation()
-        speechLocale = item.representedObject as? String ?? ""
+        guard languageButton.isEnabled, let code = item.representedObject as? String,
+              Self.languages.contains(where: { $0.code == code }) else { return }
+        UserDefaults.standard.set(code, forKey: Self.languageKey)
+        NotificationCenter.default.post(name: Self.languageChanged, object: nil)
+    }
+    @objc private func refreshLanguage() {
+        guard !dictation.isActive else { return }
+        let value = UserDefaults.standard.string(forKey: Self.languageKey)
+        let entry = Self.languages.first { $0.code == value } ?? Self.languages[0]
+        speechLocale = entry.code
+        languageButton.title = entry.short
+        let help = entry.code == "mul" ? "Auto · Recognize mixed Chinese and English" : entry.name
+        languageButton.toolTip = "Dictation language · " + help
+        languageButton.setAccessibilityHelp(languageButton.toolTip)
     }
     @objc private func revoke() { onRevoke?() }
     @objc private func closeChat() { onClose?() }

@@ -5,9 +5,7 @@ root="$(mktemp -d /private/tmp/latex-desk-dictation.XXXXXX)"
 trap 'rm -rf "$root"' EXIT
 mkdir -p build
 plutil -lint native/Info.plist
-for permission in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
-    test -n "$(plutil -extract "$permission" raw -o - native/Info.plist)"
-done
+test -n "$(plutil -extract NSMicrophoneUsageDescription raw -o - native/Info.plist)"
 # Use only injected fake input. No audio device or system permission APIs.
 cat > "$root/Probe.swift" <<'SWIFT'
 import Foundation
@@ -79,7 +77,10 @@ final class FakeVoice: WritingDictation.Source {
         sessions[5].report?(.partial("a new section"))
         mic.stop()
         RunLoop.main.run(until: Date().addingTimeInterval(3.5))
-        precondition(!mic.isActive && drafts.last == "a new section")
+        precondition(mic.isActive)
+        sessions[5].report?(.final("a new section in the appendix"))
+        precondition(!mic.isActive && drafts.last == "a new section in the appendix")
+        precondition(WritingDictation.tidy("改latex公式和 PDF引用。") == "改 LaTeX 公式和 PDF 引用。")
         precondition(sessions.allSatisfy { $0.cancellations == 1 })
         print("Dictation passed with simulated input only: languages, partials, stop, cancel, stale callbacks, interrupted input and access denial.")
     }

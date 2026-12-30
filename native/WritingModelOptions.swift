@@ -1,7 +1,8 @@
 import Foundation
 
 /// The models endpoint lists IDs, including non-writing models. It does not
-/// advertise reasoning capabilities. Keep unknown models on provider defaults.
+/// advertise reasoning capabilities. Keep provider defaults until the user
+/// explicitly chooses an effort for this tab.
 /// https://developers.openai.com/api/docs/guides/reasoning
 enum WritingModelOptions {
     static func efforts(_ model: String) -> [String] {
@@ -18,6 +19,25 @@ enum WritingModelOptions {
         case "o3", "o3-mini", "o4-mini", "o1": return basic
         default: return []
         }
+    }
+
+    /// Gateways may alias a model or accept only a subset of its native options.
+    /// Offer explicit levels for unrecognized IDs without inferring a default.
+    static func customEfforts(_ model: String, format: String, host: String?) -> [String] {
+        guard ["chat", "responses", "messages"].contains(format) else { return [] }
+        let id = model.lowercased().components(separatedBy: "/").last ?? ""
+        if host?.lowercased() == "api.deepseek.com" || id.hasPrefix("deepseek-") {
+            return (format == "responses" ? ["none"] : []) + ["low", "high", "max"]
+        }
+        if format != "messages" {
+            let known = efforts(id)
+            if !known.isEmpty { return known }
+        }
+        let basic = ["low", "medium", "high"]
+        if id.hasPrefix("claude-opus-4-5") { return basic }
+        if id.hasPrefix("claude-opus-4-6") || id.hasPrefix("claude-sonnet-4-6") ||
+            id.hasPrefix("claude-mythos-preview") { return basic + ["max"] }
+        return basic + ["xhigh", "max"]
     }
 
     static func menuOrder(_ names: [String], current: String) -> [String] {

@@ -56,12 +56,22 @@ private final class Stub: URLProtocol {
         }
         precondition(body["model"] as? String == (Self.multiAgent ? "gpt-6.3-astra" : "demo"))
         if !Self.multiAgent { precondition(body["multi_agent"] == nil) }
-        if let effort = Self.effort {
+        if let effort = Self.effort, Self.format == "responses" {
             precondition(body["reasoning"] as? [String: String] == ["effort":effort])
         } else {
             precondition(body["reasoning"] == nil)
         }
-        precondition(body["reasoning_effort"] == nil)
+        if let effort = Self.effort, Self.format == "chat" {
+            precondition(body["reasoning_effort"] as? String == effort)
+        } else {
+            precondition(body["reasoning_effort"] == nil)
+        }
+        if let effort = Self.effort, Self.format == "messages" {
+            precondition(body["output_config"] as? [String:String] == ["effort":effort])
+        } else {
+            precondition(body["output_config"] == nil)
+        }
+        precondition(body["thinking"] == nil)
         let chat = Self.format == "chat"
         if Self.format == "messages" {
             precondition(request.value(forHTTPHeaderField: "x-api-key") == "key-compatible")
@@ -172,7 +182,7 @@ private final class Stub: URLProtocol {
                      multiAgent: Bool = false, model: String = "demo") {
             Stub.writingTimeout = timeout
             Stub.multiAgent = multiAgent
-            if case .api = provider { Stub.effort = effort } else { Stub.effort = nil }
+            Stub.effort = effort
             let writer = CodexWriter(timeout: timeout, keySource: { route in
                 if missing { return nil }
                 switch route {
@@ -272,7 +282,19 @@ private final class Stub: URLProtocol {
         request(.api, nil, cancel: true, project: true, failure: "cancelled")
         Stub.mode = "ok"
         Stub.authorization = "Bearer key-compatible"
+        // Even a custom route pointing to the official host has its own key.
         request(.compatible(Stub.expected, "responses"), "api answer")
+        for format in ["chat", "responses", "messages"] {
+            let levels = WritingModelOptions.customEfforts("vendor/demo", format: format, host: "api.example.invalid")
+            precondition(levels == ["low", "medium", "high", "xhigh", "max"])
+        }
+        precondition(WritingModelOptions.customEfforts("vendor/gpt-5", format: "chat", host: nil) == ["minimal", "low", "medium", "high"])
+        precondition(WritingModelOptions.customEfforts("vendor/claude-opus-4-6", format: "messages", host: nil) == ["low", "medium", "high", "max"])
+        precondition(WritingModelOptions.customEfforts("deepseek-flash", format: "chat", host: nil) == ["low", "high", "max"])
+        precondition(WritingModelOptions.customEfforts("alias", format: "responses", host: "api.deepseek.com") == ["none", "low", "high", "max"])
+        Stub.expected = try CodexWriter.endpoint("https://api.example.invalid/v1", format: "responses")
+        request(.compatible(Stub.expected, "responses"), "api answer")
+        request(.compatible(Stub.expected, "responses"), "api answer", effort: "max")
         request(.compatible(Stub.expected, "responses"), "api answer", project: true, effort: "high")
         Stub.expected = try CodexWriter.endpoint("https://api.example.invalid/v1", format: "chat")
         Stub.format = "chat"
@@ -280,8 +302,20 @@ private final class Stub: URLProtocol {
         Stub.expected = URL(string: "https://api.deepseek.com/chat/completions")!
         request(.compatible(Stub.expected, "chat"), "chat answer")
         request(.compatible(Stub.expected, "chat"), "chat answer", project: true, effort: "max")
+        let preInvalid = Stub.requests
+        request(.compatible(Stub.expected, "chat"), nil, failure: "Default", effort: "xhigh")
+        precondition(Stub.requests == preInvalid)
         Stub.expected = customEndpoint
         request(.compatible(Stub.expected, "chat"), "chat answer")
+        request(.compatible(Stub.expected, "chat"), "chat answer", effort: "medium")
+        request(.compatible(Stub.expected, "chat"), "chat answer", project: true, effort: "xhigh")
+        let preRejection = Stub.requests
+        for rejected in ["unknown", "422"] {
+            Stub.mode = rejected
+            request(.compatible(Stub.expected, "chat"), nil, failure: "choose Default", effort: "high")
+        }
+        precondition(Stub.requests == preRejection + 2, "No fallback request on unsupported effort")
+        Stub.mode = "ok"
         Stub.authorization = nil
         request(.compatible(Stub.expected, "chat"), "chat answer", missing: true)
         Stub.mode = "short"
@@ -291,6 +325,7 @@ private final class Stub: URLProtocol {
         Stub.expected = try CodexWriter.endpoint("https://api.example.invalid/v1", format: "messages")
         precondition(Stub.expected.absoluteString == "https://api.example.invalid/v1/messages")
         request(.compatible(Stub.expected, "messages"), "messages answer")
+        request(.compatible(Stub.expected, "messages"), "messages answer", effort: "medium")
         request(.compatible(Stub.expected, "messages"), "messages answer", project: true, effort: "low")
         let count = Stub.requests
         func models(_ address: String, _ format: String, mode: String, expected: [String]? = nil) {
@@ -364,7 +399,7 @@ private final class Stub: URLProtocol {
         official("403", failure: "Model list access denied")
         official("redirect", key: "pending-key", failure: "request failed")
         precondition(Stub.redirects == 3 && Stub.requests == before + 5)
-        print("OpenAI-only reasoning, long-lived writing, explicit cancellation and manual resume signals passed.")
+        print("Opt-in effort for official and all custom formats, omission at Default, rejection, cancellation and manual resume passed.")
         print("Official model discovery, unsaved-key isolation and sanitized API diagnostics passed with URLProtocol.")
         print("Click-only model listing, scoped credentials, metadata bounds and host isolation passed with URLProtocol.")
         print("Codex sign-in, isolated CLI, endpoint validation, request formats, redirect protection, cancellation and timeout passed with stubs.")

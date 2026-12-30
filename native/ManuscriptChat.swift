@@ -134,8 +134,13 @@ final class ManuscriptChat {
     }
 
     private var efforts: [String] {
-        guard let settings, case .api = settings.provider else { return [] }
-        return WritingModelOptions.efforts(settings.model)
+        guard let settings else { return [] }
+        switch settings.provider {
+        case .codex: return []
+        case .api: return WritingModelOptions.efforts(settings.model)
+        case .compatible(let url, let format):
+            return WritingModelOptions.customEfforts(settings.model, format: format, host: url.host)
+        }
     }
 
     private func clearForModelChange() {
@@ -471,7 +476,7 @@ final class ManuscriptChat {
             try verify()
             if inputToRetry == nil && (turn.remaining == 0 || turn.repeatingReads) {
                 suspend(.project(nil), reason: turn.repeatingReads
-                    ? "The model asked for the same text again. No new files were read."
+                    ? "No new text in the last two reads. The requested lines were already read or past the end."
                     : "No new source or edits for several steps. Your progress is saved.")
                 return
             }
@@ -496,11 +501,18 @@ final class ManuscriptChat {
                         return
                     }
                     let text = try result.get()
-                    do { try self.run(ManuscriptChatTurn.parse(text)) }
+                    do {
+                        try self.run(ManuscriptChatTurn.parse(text))
+                        turn.corrections = 0
+                    }
                     catch {
-                        guard turn.corrections < 2 else { throw error }
-                        turn.corrections += 1
                         turn.record(["action":"error", "reason":error.localizedDescription])
+                        guard turn.corrections < 2 else {
+                            turn.corrections = 0
+                            self.suspend(.project(nil), reason: error.localizedDescription)
+                            return
+                        }
+                        turn.corrections += 1
                         self.view.addActivity("Retrying · " + error.localizedDescription)
                         self.step()
                     }

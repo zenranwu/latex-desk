@@ -91,7 +91,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 </head>
 <body>
 <div id="rail" hidden>
-<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.5</small></div></a>
+<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.6</small></div></a>
 <label class="find"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="query" aria-label="搜索手册" autocomplete="off" placeholder="搜索手册" maxlength="100"><span>⌘F</span></label>
 <nav aria-label="手册目录"></nav>
 </div>
@@ -317,16 +317,18 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <p>打开稿件，点工具栏的 <strong>AI</strong>，或按 <kbd>⌥⌘A</kbd> 打开 <strong>Manuscript → Project Chat</strong>。右侧会从 PDF 切到聊天。先看顶部的服务名，第一次使用可先<a href="#models">设置模型</a>。内置聊天可以在 <strong>MCP Off</strong> 时使用。</p>
   <h3>在输入框下方选模型和推理强度</h3>
   <p>使用 OpenAI API 或提供标准模型列表的自定义接口时，点输入框下方的模型名即可查询当前服务的模型。切换模型会为本标签开启新对话并保留输入草稿，其他标签和全局默认值不变。要改默认值，点顶部齿轮。</p>
-  <p>支持推理强度的 OpenAI 模型会显示 <strong>Default</strong> 或当前档位。较低档位适合快速润色，较高档位可用于复杂推导，可能增加耗时和费用。可选档位随模型变化。选 Default 由服务决定。未知模型和自定义接口不附加推理参数。</p>
+  <p>使用 <strong>Custom API</strong> 或支持推理强度的 OpenAI 模型时，点 <strong>Default</strong> 选择档位。较高档位可能增加耗时和费用。Default 不发送强度参数。自定义服务可能忽略或拒绝某些档位，如遇报错请切回 Default 后重试。选区快捷操作和项目聊天都使用当前标签的档位。</p>
   <figure class="composer"><button aria-label="放大聊天输入框"><img src="images/chat-models.png" alt="聊天输入框下方可选择模型、推理强度和多智能体模式，并使用麦克风。"></button><figcaption>以 GPT-6.3 Astra 为例。输入框底部的选项随服务、模型和编辑范围变化。</figcaption></figure>
   <h3>用 Multi-agent 分工核对论文</h3>
   <p>在 <strong>OpenAI API</strong> 下选择 <strong>gpt-6.3-astra</strong> 和 <strong>Project</strong>，点输入框底部的 <strong>Multi-agent</strong>。窗口较窄时找双人图标。开关默认关闭，绿色表示开启。再点一次即可关闭。切换模型、服务或新建对话时会关闭。选区快捷操作一直由单个助手处理。</p>
   <p>例如，可以说“请分别检查正文和补充材料的符号、单位和图号。请把两边不一致的地方合成一张表，先不要改文件。”主助手按需要分工，汇总后提出下一步操作。保留 <strong>Review</strong>，就能在写入前一起核对建议。</p>
   <aside><strong>Max 和 Multi-agent 可以分别设置。</strong> Max 调节推理强度。想要类似 Codex Ultra 的并行分工，需单独开启 Multi-agent。此功能使用 OpenAI 的测试版接口，最多同时运行 3 个子助手，可能增加 API 费用。能否使用取决于 API 项目权限。如果接口拒绝请求，请关闭开关后重新发送。</aside>
   <h3>用麦克风输入指令</h3>
-  <p>需要普通话或英语时，先在 <strong>… → Dictation language</strong> 选择语言。点麦克风开始，初次使用需在 Mac 授予语音识别和麦克风权限。说完再点一次，转写会插入光标所在位置或替换选中的草稿文字。检查后按回车发送。录音不会自动发送。内置语音只使用本机识别，设备不支持时可以在输入框里使用系统听写快捷键。</p>
+  <p>保持麦克风旁的 <strong>Auto</strong> 即可自动识别中英文，也可以在一句话里混用两种语言。点麦克风开始，首次使用请允许麦克风权限。初次加载本机模型可能需要等待片刻。看到 <strong>Listening</strong> 后直接说话，波形会跟随声音变化。绿色预览会随着后续语音修正。</p>
+  <figure class="composer"><button aria-label="放大中英混合听写"><img src="images/chat-dictation.png" alt="一段带英文术语的中文指令，下方显示麦克风音量波形。"></button><figcaption>说完后点红色停止按钮。按 Esc 或点 × 可取消本次录音。</figcaption></figure>
+  <p>停止后等候 <strong>Transcribing…</strong> 完成。文字会插入光标位置，或替换选中的草稿。检查术语和公式后再按回车发送。音频在本机内存中处理，不保存录音文件，也不发给写作服务。如果只想听写一种语言，可点 Auto 选普通话或英语，应用会记住选择。</p>
   <h3>暂停和继续任务</h3>
-  <p>项目助手在同一轮内复用已读片段。活动记录会标出文件和行号。等待回答时，应用不会在 150 秒强制结束任务。可以手动暂停，遇到断网、服务超时或连续请求相同内容时也会暂停。点 <strong>Continue</strong> 接着处理。中断的请求会重发一次，服务可能再次计费。已完成的写入和编译不会因重试而重复执行。</p>
+  <p>项目助手在同一轮内复用已读片段。活动记录会标出文件和行号。等待回答时，应用不会在 150 秒强制结束任务。模型请求的行号超过文件末尾时，助手会标明总行数，继续读取同批其他文件。可以手动暂停，断网、服务超时或连续读取而没有新内容时也会暂停。点 <strong>Continue</strong> 接着处理。中断的请求会重发一次，服务可能再次计费。已完成的写入和编译不会因重试而重复执行。</p>
   <figure class="composer"><button aria-label="放大暂停和继续按钮"><img src="images/chat-continue.png" alt="暂停的项目聊天保留读取进度，右下角有 Continue 和 End task。"></button><figcaption>选择 Continue 续接，选择 End task 放弃本轮进度。</figcaption></figure>
   <p>暂停时可以切回 PDF，保留稿件标签即可。进度只保存在本次运行的内存中。若相关文件、授权或服务发生变化，助手会先拦下过期请求。点 <strong>End task</strong> 结束本轮，核对文件后再开始新任务。关闭稿件、退出应用或点停止会清除续接进度。</p>
   <h3>选中一段话，直接润色</h3>

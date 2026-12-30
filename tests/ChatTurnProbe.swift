@@ -17,6 +17,8 @@ struct WritingAISettings {}
         try write("extended.tex", (1...24).map { "Fresh \($0)\n" }.joined())
         try write("chapter.tex", "A\nB\nC\nD\nE")
         try write("skipped.tex", "Invisible passage")
+        try write("empty.tex", "")
+        try write("short.tex", "First line.\nLast line.\n")
         try write("long.tex", String(repeating: "🔭", count: 6500) + " tail\nnext")
         for i in 0..<9 { try write("bulk\(i).tex", String(repeating: "x", count: 11800)) }
         let paper = try Manuscript(app: app, payload: [
@@ -28,6 +30,7 @@ struct WritingAISettings {}
         paper.start()
         defer { paper.ui.window?.close() }
         paper.building = false
+        try checkBoundaries(paper)
         let turn = try ManuscriptChatTurn(paper, settings: WritingAISettings(), prompt: "Read", automatic: false, history: [])
         func read(_ path: String, _ line: Int = 1, _ count: Int = 160, column: Int = 1) throws {
             _ = try turn.read(["files":[["path": path, "startLine": line, "maxLines": count, "startColumn": column]]])
@@ -102,5 +105,67 @@ struct WritingAISettings {}
         let external = try last()
         precondition(external[0]["text"] as? String == String(repeating: "z", count: 11800))
         print("Read reuse, overlap, Unicode continuation, recalled context, batch continuation and stale resume checks passed.")
+    }
+
+    private static func checkBoundaries(_ paper: Manuscript) throws {
+        let turn = try ManuscriptChatTurn(paper, settings: WritingAISettings(), prompt: "Read", automatic: false, history: [])
+        func result() throws -> Payload {
+            let object = try JSONSerialization.jsonObject(with: Data(turn.input().utf8)) as! Payload
+            return (object["results"] as! [Payload]).last!
+        }
+        func denied(_ detail: String = "", line: UInt = #line, _ check: () throws -> Void) {
+            do { try check(); fatalError("Expected a strict read or edit rejection at \(line): \(detail)") }
+            catch { precondition(error is DeskError) }
+        }
+        let eof: Payload = ["path":"short.tex", "startLine":3, "startColumn":4]
+        let change: Payload = ["path":"short.tex", "oldText":"Last line.", "newText":"Revised."]
+        let initial = try result()
+        precondition((initial["files"] as! [Payload])[0]["lineCount"] as? Int == 90)
+        turn.corrections = 2
+        for attempt in 0..<3 {
+            let activity = try turn.read(["files":[eof]])
+            precondition(activity.contains("End of short.tex") && turn.corrections == 2)
+            if attempt == 1 {
+                precondition(turn.repeatingReads)
+                try turn.validateResume()
+                turn.continueBatch()
+            }
+            precondition(!turn.repeatingReads)
+            let action = try result()
+            precondition((action["files"] as! [Payload]).isEmpty && action["alreadyVisible"] == nil)
+            let info = (action["boundaries"] as! [Payload])[0]
+            precondition(info["path"] as? String == "short.tex" && info["startLine"] as? Int == 3)
+            precondition(info["startColumn"] as? Int == 4 && info["lineCount"] as? Int == 2)
+            precondition(info["endOfFile"] as? Bool == true && info["nextLine"] == nil)
+            precondition(info["text"] == nil && info["offset"] == nil && info["revision"] == nil)
+            denied { _ = try turn.workspace.preview([change]) }
+        }
+        let mixed = try ManuscriptChatTurn.parse(#"{"action":"read","files":[{"path":"short.tex","startLine":44},{"path":"chapter.tex","startLine":2,"maxLines":1},{"path":"short.tex","startColumn":999}]}"#)
+        _ = try turn.read(mixed)
+        let batch = try result(), files = batch["files"] as! [Payload], bounds = batch["boundaries"] as! [Payload]
+        precondition(!turn.repeatingReads && turn.corrections == 2 && files.count == 1 && files[0]["text"] as? String == "B\n")
+        precondition(bounds.count == 2 && bounds[0]["endOfFile"] as? Bool == true)
+        precondition(bounds[1]["endOfLine"] as? Bool == true && bounds[1]["nextLine"] as? Int == 2)
+        denied { _ = try turn.workspace.preview([change]) }
+        _ = try turn.workspace.preview([["path":"chapter.tex","oldText":"B","newText":"Seen"]])
+        _ = try turn.read(["files":[["path":"empty.tex"],["path":"chapter.tex","startLine":5,"startColumn":2]]])
+        let ends = try result()
+        precondition((ends["files"] as! [Payload]).isEmpty)
+        let final = ends["boundaries"] as! [Payload]
+        precondition(final.map { $0["lineCount"] as! Int } == [0, 5] && final.allSatisfy { $0["endOfFile"] as? Bool == true })
+        denied { _ = try turn.workspace.preview([["path":"chapter.tex","oldText":"E","newText":"Unseen"]]) }
+        denied { _ = try turn.workspace.read("short.tex", startLine: 3) }
+        denied { _ = try turn.workspace.read("short.tex", startColumn: Int.max) }
+        let invalid: [Payload] = [["path":"../other.tex","startLine":99], ["path":"short.tex","startLine":0],
+                                  ["path":"short.tex","startColumn":-1], ["path":"short.tex","maxLines":0],
+                                  ["path":"short.tex","startLine":"oops"], ["path":"short.tex","startLine":true],
+                                  ["path":"long.tex","startColumn":2]]
+        for spec in invalid { denied(String(describing: spec)) { _ = try turn.read(["files":[spec]]) } }
+        _ = try turn.read(["files":[["path":"short.tex","startLine":2]]])
+        let last = try result()
+        let page = (last["files"] as! [Payload])[0]
+        precondition(page["text"] as? String == "Last line.\n" && page["nextLine"] == nil)
+        _ = try turn.workspace.preview([change])
+        print("EOF, column bounds, mixed reads, no-progress pause and Continue, strict validation and edit scope passed.")
     }
 }

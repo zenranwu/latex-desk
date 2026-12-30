@@ -4,14 +4,13 @@
 <key>CFBundleName</key><string>LaTeX Desk</string>
 <key>CFBundleDisplayName</key><string>LaTeX Desk</string>
 <key>CFBundleIdentifier</key><string>local.latexdesk.app</string>
-<key>CFBundleVersion</key><string>19</string>
-<key>CFBundleShortVersionString</key><string>0.6.5</string>
+<key>CFBundleVersion</key><string>20</string>
+<key>CFBundleShortVersionString</key><string>0.6.6</string>
 <key>CFBundleExecutable</key><string>LaTeXDesk</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSDocumentsFolderUsageDescription</key><string>LaTeX Desk opens your project library and saves your LaTeX sources and compiled PDFs in Documents.</string>
 <key>NSMicrophoneUsageDescription</key><string>Use the microphone when you click Dictate to write a chat draft. Audio stays on this Mac.</string>
-<key>NSSpeechRecognitionUsageDescription</key><string>Transcribe your voice on this Mac into editable text. Review the draft before you send it.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>CFBundleDocumentTypes</key><array><dict>

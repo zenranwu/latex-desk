@@ -2,9 +2,11 @@ import Cocoa
 
 private final class FakeDictationInput: WritingDictation.Source {
     var report: ((WritingDictation.Event) -> Void)?
+    var locale: Locale?
     var stopped = false, cancelled = false
     func begin(_ locale: Locale, report: @escaping (WritingDictation.Event) -> Void) {
         self.report = report
+        self.locale = locale
     }
     func stop() { stopped = true }
     func cancel() { cancelled = true }
@@ -393,26 +395,84 @@ private final class FakeDictationInput: WritingDictation.Source {
         chat.setModel(model, efforts: WritingModelOptions.efforts(model), selected: "high")
         chat.setMultiAgent(available: true, enabled: false)
 
+        let language = control("Dictation language")
+        precondition(language.title == "Auto" && language.toolTip?.contains("Chinese and English") == true)
+        let other = WritingChatView(frame: .zero)
+        func languageTitle(_ view: WritingChatView) -> String? {
+            views(view).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Dictation language" }?.title
+        }
+        func chooseLanguage(_ code: String) {
+            let item = NSMenuItem(title: code, action: NSSelectorFromString("language:"), keyEquivalent: "")
+            item.representedObject = code
+            precondition(NSApp.sendAction(item.action!, to: chat, from: item))
+        }
+        chooseLanguage("zh-CN")
+        precondition(language.title == "中文" && languageTitle(other) == "中文")
+        precondition(languageTitle(WritingChatView(frame: .zero)) == "中文")
+        chooseLanguage("en-US")
+        precondition(language.title == "EN" && languageTitle(other) == "EN")
+        chooseLanguage("mul")
+        precondition(language.title == "Auto" && languageTitle(other) == "Auto")
         let originalDraft = "请检查这篇论文。"
         chat.setDraft(originalDraft)
         input.setSelectedRange((originalDraft as NSString).range(of: "这篇论文"))
         click("Dictate message")
         layout()
         precondition(recordings.count == 1 && !control("Send message").isEnabled && !input.isEditable)
+        precondition(recordings[0].locale?.identifier == "mul" && !language.isEnabled)
         precondition(!picker.isEnabled && !effort.isEnabled && !agents.isEnabled)
+        precondition(fields.contains { !$0.isHidden && $0.stringValue == "Preparing…" })
+        let meter = views(chat).first { $0.accessibilityLabel() == "Microphone level" }!
+        let speech = textView("Live transcript")
+        for sample in 0..<115 {
+            let t = Double(sample)
+            recordings[0].report?(.level(Float(abs(sin(t * 0.76) * sin(t * 0.178) * cos(t * 0.064)))))
+        }
+        let partial = "重点比较 abstract 和 conclusion 里的 transmission peak，保留公式和引用。"
+        recordings[0].report?(.partial(partial))
+        for width in [370, 636] {
+            host.setContentSize(NSSize(width: width, height: width == 370 ? 400 : 594))
+            layout()
+            precondition(!meter.isHiddenOrHasHiddenAncestor && meter.frame.width > 90)
+            precondition(!speech.isHiddenOrHasHiddenAncestor && speech.string == partial)
+            precondition(fields.contains { !$0.isHidden && $0.stringValue == "Listening" })
+        }
+        let composer = language.superview!
+        let topOfComposer = composer.convert(composer.bounds, to: chat).minY - 15
+        try capture("chat-dictation", region: NSRect(x: 0, y: topOfComposer, width: chat.bounds.width,
+                                                       height: chat.bounds.height - topOfComposer))
         recordings[0].report?(.partial("摘要和"))
         precondition(chat.textView(input, doCommandBy: #selector(NSResponder.insertNewline(_:))))
         precondition(chat.draft == originalDraft && sent == nil)
         click("Finish dictation")
+        layout()
         precondition(recordings[0].stopped && !control("Send message").isEnabled)
+        precondition(control("Finish dictation").isHidden && !control("Finish dictation").isEnabled)
+        precondition(meter.isHidden && speech.string == "摘要和" && !speech.isHiddenOrHasHiddenAncestor)
+        precondition(fields.contains { !$0.isHidden && $0.stringValue == "Transcribing…" })
         recordings[0].report?(.final("摘要和结论"))
         precondition(input.isEditable && chat.draft == "请检查摘要和结论。" && sent == nil)
         precondition(picker.isEnabled && effort.isEnabled && control("Send message").isEnabled)
+        precondition(speech.isHiddenOrHasHiddenAncestor && speech.string.isEmpty)
+        chooseLanguage("en-US")
         click("Dictate message")
+        precondition(recordings[1].locale?.identifier == "en-US")
         precondition(chat.textView(input, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
         precondition(recordings[1].cancelled && input.isEditable && sent == nil)
 
         chat.setDraft("")
+        host.setContentSize(NSSize(width: 370, height: 400))
+        click("Dictate message")
+        recordings[2].report?(.level(0))
+        recordings[2].report?(.partial(String(repeating: "Some text ", count: 50)))
+        layout()
+        precondition(!speech.isHiddenOrHasHiddenAncestor && !meter.isHidden && chat.draft.isEmpty)
+        click("Finish dictation")
+        layout()
+        click("Cancel dictation")
+        recordings[2].report?(.final("Cancelled input"))
+        precondition(recordings[2].cancelled && input.isEditable && chat.draft.isEmpty && sent == nil)
+        host.setContentSize(NSSize(width: 636, height: 594))
         chat.addUser("请核对摘要与结论是否一致，保留所有公式和引用。")
         chat.addActivity("Read main.tex · lines 1–60")
         chat.addActivity("Read sections/abstract.tex and sections/conclusion.tex")
@@ -448,11 +508,15 @@ private final class FakeDictationInput: WritingDictation.Source {
         // Removing a chat from its window must cancel audio, even when
         // a transcription callback has already been queued.
         chat.setDraft(originalDraft)
+        chooseLanguage("zh-CN")
         click("Dictate message")
-        recordings[2].report?(.partial("临时输入"))
+        precondition(recordings[3].locale?.identifier == "zh-CN")
+        recordings[3].report?(.partial("临时输入"))
         host.contentView = NSView()
-        recordings[2].report?(.final("迟到的识别结果"))
-        precondition(recordings[2].cancelled && input.isEditable && chat.draft == originalDraft && sent == nil)
+        recordings[3].report?(.final("迟到的识别结果"))
+        precondition(recordings[3].cancelled && input.isEditable && chat.draft == originalDraft && sent == nil)
+        chooseLanguage("mul")
+        print("Simulated bilingual dictation, per-app language choice, audio meter and pending transcription passed.")
         host.close()
         print("Chat model, effort, project-only multi-agent toggle, pause, continue, end task and simulated voice input passed.")
         print("Project chat passed with isolated fixtures, editable suggestions, inline comparison, draft recovery and narrow layouts.")

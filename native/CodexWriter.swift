@@ -409,7 +409,8 @@ final class CodexWriter {
         }, completion: completion)
     }
 
-    private func send(_ request: URLRequest, timeout: TimeInterval?, limit: Int) throws -> [String: Any] {
+    private func send(_ request: URLRequest, timeout: TimeInterval?, limit: Int,
+                      effortSelected: Bool = false) throws -> [String: Any] {
         // URLSession has its own idle and resource defaults. Use a finite
         // 50-year horizon that fits both Int32 seconds and Int64 nanoseconds.
         // The OS, network or service can still end a pending request.
@@ -451,7 +452,8 @@ final class CodexWriter {
                parameter == "multi_agent" || parameter.hasPrefix("multi_agent.") {
                 throw Failure("The API rejected Multi-agent. Check beta access or turn it off and try again.")
             }
-            throw Self.apiFailure(response.statusCode, error: error as? [String: Any], listing: request.httpMethod == "GET")
+            throw Self.apiFailure(response.statusCode, error: error as? [String: Any],
+                                  listing: request.httpMethod == "GET", effortSelected: effortSelected)
         }
         guard let object else { throw Failure("The API returned an unreadable response.") }
         return object
@@ -459,7 +461,7 @@ final class CodexWriter {
 
     // Provider messages can contain credentials and manuscript excerpts. Only
     // recognized error codes may select one of these fixed local messages.
-    private static func apiFailure(_ status: Int, error: [String: Any]?, listing: Bool) -> Failure {
+    private static func apiFailure(_ status: Int, error: [String: Any]?, listing: Bool, effortSelected: Bool) -> Failure {
         let denied = Failure(listing ? "Model list access denied. Check permissions or enter a model manually."
                                      : "Access denied. Check the API key’s writing and model permissions.")
         let invalid = Failure("The API rejected this key. Check that you copied the full, active key.", rejectedKey: true)
@@ -477,6 +479,9 @@ final class CodexWriter {
             case "unsupported_country_region_territory": return Failure("This API is unavailable in your region.")
             default: continue
             }
+        }
+        if effortSelected && [200, 400, 422].contains(status) {
+            return Failure("The API rejected this request. If this model does not support the selected reasoning effort, choose Default and try again.")
         }
         switch status {
         case 401: return invalid
@@ -508,6 +513,10 @@ final class CodexWriter {
             url = try Self.endpoint(address.absoluteString, format: type)
             format = type
             official = false
+            if let reasoningEffort,
+               !WritingModelOptions.customEfforts(name, format: format, host: url.host).contains(reasoningEffort) {
+                throw Failure("Choose a supported reasoning effort or return to Default.")
+            }
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -521,21 +530,24 @@ final class CodexWriter {
         } else if url.host?.lowercased() == "api.deepseek.com" {
             throw Failure("Save your DeepSeek API key in AI Writing settings first.")
         }
+        var body: [String: Any]
         if format == "messages" {
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
+            body = [
                 "model": name, "system": instructions, "max_tokens": 4096,
                 "messages": [["role": "user", "content": input]]
-            ])
+            ]
+            if let reasoningEffort { body["output_config"] = ["effort": reasoningEffort] }
         } else if format == "chat" {
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
+            body = [
                 "model": name, "messages": [
                     ["role": "system", "content": instructions],
                     ["role": "user", "content": input]
                 ]
-            ])
+            ]
+            if let reasoningEffort { body["reasoning_effort"] = reasoningEffort }
         } else {
-            var body: [String: Any] = [
+            body = [
                 "model": name, "instructions": instructions, "input": input, "store": false,
                 "tools": []
             ]
@@ -550,12 +562,10 @@ final class CodexWriter {
                 Only the root agent decides the next action. Reconcile findings into a single JSON action.
                 """
             } else { body["tool_choice"] = "none" }
-            if official, let reasoningEffort {
-                body["reasoning"] = ["effort": reasoningEffort]
-            }
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            if let reasoningEffort { body["reasoning"] = ["effort": reasoningEffort] }
         }
-        let object = try send(request, timeout: timeout, limit: Self.responseLimit)
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let object = try send(request, timeout: timeout, limit: Self.responseLimit, effortSelected: reasoningEffort != nil)
         if format == "messages" {
             guard object["type"] as? String == "message", object["role"] as? String == "assistant",
                   object["stop_reason"] as? String == "end_turn",

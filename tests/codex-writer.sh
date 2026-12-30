@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 scratch="$(mktemp -d /private/tmp/latex-writer.XXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
 native/swiftc.sh -D CODEX_WRITER_PROBE -module-cache-path "$PWD/build/module-cache" -target arm64-apple-macos12.0 \
-  native/CodexWriter.swift tests/CodexWriterProbe.swift -o "$scratch/Probe"
+  native/CodexWriter.swift native/WritingModelOptions.swift tests/CodexWriterProbe.swift -o "$scratch/Probe"
 export HOME="$scratch" CFFIXED_USER_HOME="$scratch" CODEX_HOME="$scratch"
 export OPENAI_API_KEY="wrong-account" CODEX_API_KEY="wrong-account"
 cat > "$scratch/cli" <<'STUB'

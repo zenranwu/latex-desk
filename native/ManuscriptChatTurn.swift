@@ -10,7 +10,9 @@ final class ManuscriptChatTurn {
     Preserve scientific meaning, citations, LaTeX and math unless explicitly asked. Never fabricate data or references.
     Write summaries and answers in the user's language. Choose one action per turn:
     {"action":"read","files":[{"path":"chapter.tex","startLine":1,"maxLines":160,"startColumn":1}]}
-    Read up to 3 text files. Lines and columns start at 1. Use nextLine/nextColumn for continuations.
+    Read up to 3 text files. Lines and columns start at 1. Continue only using a supplied nextLine/nextColumn.
+    A read may return boundaries alongside files. At endOfFile, stop reading that file forward. At endOfLine,
+    use nextLine if needed. Never retry an out-of-range position. Boundaries contain no source or edit permission.
     Check results before reading. Reuse visible text. A read returns only missing ranges. If a passage is
     listed in earlierReads but no longer visible, request just the lines you need, not the whole file again.
     If all requested ranges were already visible, move on to an edit, another action or a final answer.
@@ -89,8 +91,10 @@ final class ManuscriptChatTurn {
         results = results.compactMap { entry in
             guard let files = entry["files"] as? [Payload] else { return entry }
             let current = files.filter { $0["path"] as? String != path }
-            guard !current.isEmpty else { return nil }
             var updated = entry
+            let boundaries = (entry["boundaries"] as? [Payload] ?? []).filter { $0["path"] as? String != path }
+            guard !current.isEmpty || !boundaries.isEmpty else { return nil }
+            updated["boundaries"] = boundaries.isEmpty ? nil : boundaries
             updated["files"] = current
             return updated
         }
@@ -190,33 +194,62 @@ final class ManuscriptChatTurn {
         }
         let pages = try files.map { spec -> Payload in
             guard let path = spec["path"] as? String else { throw DeskError("Specify a project file.") }
-            return try workspace.read(path, startLine: spec["startLine"] as? Int ?? 1,
-                                      maxLines: spec["maxLines"] as? Int ?? 160,
-                                      startColumn: spec["startColumn"] as? Int ?? 1, deferAccess: true)
+            func index(_ key: String, default value: Int) throws -> Int {
+                guard let number = spec[key] else { return value }
+                guard let index = number as? Int, CFGetTypeID(number as CFTypeRef) != CFBooleanGetTypeID() else {
+                    throw DeskError("Read positions and line counts must be integers.")
+                }
+                return index
+            }
+            return try workspace.read(path, startLine: index("startLine", default: 1),
+                                      maxLines: index("maxLines", default: 160),
+                                      startColumn: index("startColumn", default: 1), deferAccess: true)
         }
-        var excerpts = [Payload]()
+        var excerpts = [Payload](), boundaries = [Payload](), labels = [String]()
         for page in pages {
             guard let path = page["path"] as? String, let token = page["revision"] as? String else {
                 throw DeskError("Cannot verify this source.")
             }
             if let previous = revisions[path], previous != token { invalidate(path) }
             revisions[path] = token
+            if page["endOfFile"] != nil || page["endOfLine"] != nil {
+                boundaries.append(page.filter { $0.key != "revision" })
+                continue
+            }
             let visible = results.flatMap { $0["files"] as? [Payload] ?? [] }
-            excerpts += missing(page, among: visible + excerpts)
-        }
-        if excerpts.isEmpty {
-            duplicateReads += 1
-            let labels = pages.map(Self.label)
-            results.append(["action":"read", "files":[Payload](), "alreadyVisible":labels,
-                            "note":"Reuse the text in results. Choose a different action or finish."])
-            return "Already in context · " + labels.joined(separator: ", ")
+            let new = missing(page, among: visible + excerpts)
+            if new.isEmpty { labels.append(Self.label(page)) }
+            excerpts += new
         }
         // Rehydrating old pages in a cycle should not look like fresh progress.
+        // A boundary-only or already-visible batch also makes no progress.
         let recalled = excerpts.allSatisfy(workspace.previouslyRead)
         duplicateReads = recalled ? duplicateReads + 1 : 0
         if !recalled { lastProgress = steps }
-        results.append(["action":"read", "files":excerpts])
-        return (recalled ? "Recalled · " : "Read ") + excerpts.map(Self.label).joined(separator: ", ")
+        var result: Payload = ["action":"read", "files":excerpts]
+        var activity = [String]()
+        if !excerpts.isEmpty {
+            activity.append((recalled ? "Recalled · " : "Read ") + excerpts.map(Self.label).joined(separator: ", "))
+        }
+        if !labels.isEmpty {
+            result["alreadyVisible"] = labels
+            activity.append("Already in context · " + labels.joined(separator: ", "))
+        }
+        if !boundaries.isEmpty {
+            result["boundaries"] = boundaries
+            for boundary in boundaries {
+                guard let path = boundary["path"] as? String, let count = boundary["lineCount"] as? Int,
+                      let line = boundary["startLine"] as? Int else { continue }
+                activity.append(boundary["endOfFile"] != nil
+                    ? "End of \(path) · \(count) " + (count == 1 ? "line" : "lines")
+                    : "End of line \(line) · \(path)")
+            }
+        }
+        if excerpts.isEmpty {
+            result["note"] = "Reuse any visible text. Do not repeat this read. Choose a different action or finish."
+        }
+        results.append(result)
+        return activity.joined(separator: " · ")
     }
 
     func search(_ action: Payload) throws -> String {

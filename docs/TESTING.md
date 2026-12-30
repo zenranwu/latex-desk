@@ -162,3 +162,9 @@ bash tests/codex-writer.sh
 - `bash tests/chat-project.sh --responses --resume --multi-agent` 检查多助手请求与续接，混入子助手和主助手的中间消息，验证应用只采用主助手的最终操作。关闭开关后应恢复普通请求。
 - `bash tests/dictation.sh` 和 `bash tests/writing-chat.sh` 使用模拟听写，检查语言、拒绝权限、草稿、宽窄布局和 Multi-agent 开关状态。不会访问真实麦克风。后者生成两张聊天示例图，位于 `build/chat-models.png` 和 `build/chat-continue.png`。
 - 构建后运行 `bash tests/guide.sh "LaTeX Desk.app/Contents/Resources"`，确认手册内两张图可离线加载、缩放。
+
+## 0.6.6 离线中英听写与文件边界
+
+- 构建后运行 `bash tests/dictation-audio.sh`。该测试以本机 Tingting 和 Samantha 合成中英混说、普通话及英文音频，再附一段静音。它使用应用的采样率转换、音量检测、匿名管道及本地模型，检查草稿、预览与静音。测试不会使用麦克风。首次加载可能较慢。
+- `bash tests/writing-chat.sh` 验证语言偏好、输入控件、即时波形及取消操作，生成 `build/chat-dictation.png` 和 `build/chat-models.png`。
+- `bash tests/codex-writer.sh` 核对三种自定义协议、默认省略强度、明确设置与拒绝提示。`bash tests/chat-turn.sh` 和 `bash tests/chat-project.sh --responses --resume` 覆盖越界行、有效文件共存、重复读取后继续和编译回传。

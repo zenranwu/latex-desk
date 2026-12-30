@@ -9,7 +9,7 @@
   &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.4">更新说明与校验值</a>
 </p>
 
-> **0.6.5 源码更新**　项目聊天可以切换模型和推理强度、用语音输入、暂停和继续任务，也可为 Astra 开启多智能体。上方的 0.6.4 安装包不含这些更新。体验新版请参阅[从源码构建](#从源码构建)。
+> **0.6.6 源码更新**　项目聊天支持中英混合离线听写、实时波形、自定义 API 推理强度和 Astra 多智能体。读取超出文件末尾时会跳过越界部分，保留同批其他文件的进度。上方的 0.6.4 安装包不含这些更新。体验新版请参阅[从源码构建](#从源码构建)。
 
 ![Cavity optics 示例。正文和补充材料各有一个标签，左侧是 LaTeX 源码，右侧是编译后的公式和透射曲线。](docs/images/writing.png)
 
@@ -69,9 +69,13 @@
   <img src="docs/images/chat-continue.png" width="47%" alt="连接中断后，阅读进度仍在，右下角显示 Continue">
 </p>
 
-- **模型与强度**　使用 OpenAI API 时，点输入框下方的模型名获取列表。切换模型会为当前标签新建对话，输入草稿保留。点 **Default** 可按模型选择推理强度，其他标签不受影响。
-- **语音输入**　在 **… → Dictation language** 选择普通话或英语。点麦克风开始本机听写，再点一次把文字插入草稿。核对后发送。首次使用需允许麦克风和语音识别权限。
+- **模型与强度**　使用 OpenAI API 时，点输入框下方的模型名获取列表。切换模型会为当前标签新建对话，输入草稿保留。使用 **Custom API** 或支持推理的 OpenAI 模型时，点 **Default** 选择当前标签的推理强度。Default 不附加强度参数。自定义服务若拒绝某一档位，切回 Default 后重试。
+- **语音输入**　点麦克风，保持 **Auto**，即可在同一句中混说中文和英语。波形跟随音量变化，绿色文字实时预览。点红色停止按钮写入草稿，按 **Esc** 取消。首次使用需允许麦克风权限。录音留在本机，核对草稿后再发送。
 - **暂停与继续**　助手会复用已读片段，应用不再因等待 150 秒而结束写作。等待时可手动暂停。断网或服务超时后，点 **Continue** 只重试中断的那一步，可能产生额外用量。已完成的写入和编译不会重放。进度只保存在当前打开的标签中，关闭标签或退出应用后清除。
+
+<p align="center">
+  <img src="docs/images/chat-dictation.png" width="610" alt="离线听写示例，英文术语保留在中文指令中，底部显示实时音量波形、取消与停止按钮">
+</p>
 
 ### 用多智能体核对正文和补充材料
 
@@ -141,7 +145,7 @@
 
 ## 从源码构建
 
-需要 Apple Silicon Mac、Xcode Command Line Tools 和本地的 LaTeX Workshop **10.19.0**。已经在默认扩展目录安装该版本时，运行 `./build.sh` 和 `./package-dmg.sh` 即可。也可用 VS Code CLI 安装到独立目录。
+需要 Apple Silicon Mac、Xcode Command Line Tools、Python 3（含 pip）和本地的 LaTeX Workshop **10.19.0**。首次构建会在 `build/speech/` 下载并缓存 CMake、whisper.cpp 及约 574 MB 的多语言 Whisper Turbo 模型。构建脚本校验源码包和模型的 SHA-256，生成的应用可离线听写。已经在默认扩展目录安装该版本时，运行 `./build.sh` 和 `./package-dmg.sh` 即可。也可用 VS Code CLI 安装到独立目录。
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \

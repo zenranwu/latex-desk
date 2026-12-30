@@ -67,6 +67,18 @@ private final class LocalAPI: URLProtocol {
         // The first project task includes both interrupted requests and retries.
         // All requests after the explicit opt-out must use ordinary Responses.
         let multiAgent = Self.testMultiAgent && step <= 3
+        let explicitEffort = !Self.testMultiAgent && step <= 3
+        if explicitEffort && Self.responses {
+            precondition(body["reasoning"] as? [String:String] == ["effort":"high"])
+        } else {
+            precondition(body["reasoning"] == nil)
+        }
+        if explicitEffort && !Self.responses {
+            precondition(body["reasoning_effort"] as? String == "high")
+        } else {
+            precondition(body["reasoning_effort"] == nil)
+        }
+        precondition(body["output_config"] == nil)
         if multiAgent {
             precondition(request.value(forHTTPHeaderField: "OpenAI-Beta") == "responses_multi_agent=v1")
             let options = body["multi_agent"] as! Payload
@@ -99,9 +111,9 @@ private final class LocalAPI: URLProtocol {
         switch step {
         case 1:
             precondition(results.contains(Self.oldA) && !results.contains(Self.oldB))
-            answer = ["action":"read", "files":[["path":"chapter.tex"]]]
+            answer = ["action":"read", "files":[["path":"main.tex", "startLine":999], ["path":"chapter.tex"]]]
         case 2:
-            precondition(results.contains(Self.oldB))
+            precondition(results.contains(Self.oldB) && results.contains("endOfFile"))
             answer = ["action":"edit", "summary":Self.summary, "edits":[
                 ["path":"main.tex", "oldText":Self.oldA, "newText":Self.newA],
                 ["path":"chapter.tex", "oldText":Self.oldB, "newText":Self.newB]
@@ -305,7 +317,15 @@ private final class LocalAPI: URLProtocol {
             host.endSheet(host.attachedSheet!, returnCode: allow ? .alertFirstButtonReturn : .alertSecondButtonReturn)
             wait("consent closed") { host.attachedSheet == nil }
         }
+        func chooseEffort(_ title: String) {
+            let picker = views(chat.view).compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityLabel() == "Reasoning effort" }!
+            precondition(!picker.isHiddenOrHasHiddenAncestor && picker.isEnabled)
+            precondition(picker.title == (title == "High" ? "Default" : "High") && picker.itemTitles.contains(title))
+            picker.selectItem(withTitle: title)
+            precondition(picker.sendAction(picker.action, to: picker.target))
+        }
         if LocalAPI.testMultiAgent { chat.view.onMultiAgent?(true) }
+        else { chooseEffort("High") }
         chat.view.onSend?(LocalAPI.prompt, false, false)
         precondition(LocalAPI.count == 0)
         consent(true)
@@ -368,6 +388,7 @@ private final class LocalAPI: URLProtocol {
         checkPDF(edited: false)
         precondition(LocalAPI.count == 3)
         if LocalAPI.testMultiAgent { chat.view.onMultiAgent?(false) }
+        else { chooseEffort("Default") }
 
         // A failed auto edit must not forward an earlier, successful preview.
         // Reread the broken source, repair it and undo both writes in one go.

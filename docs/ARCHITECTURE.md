@@ -1,10 +1,12 @@
 # 维护设计
 
-## 0.6.5 项目助手和项目库
+## 0.6.6 项目助手和项目库
 
 - 每个编辑标签保留一个 `ManuscriptChat`。首次发送项目任务前确认目录、服务、协议和模型，偏好中按项目路径、卷和目录身份、服务与模型的摘要记录权限。每次继续、应用或回传工具结果前复核权限和设置。跨服务切换会清除会话。取消后丢弃延迟的回调。
 - `ManuscriptChat` 在内存中保留被打断的模型输入。用户点 Continue 后重新核对目标服务、项目授权、已读文件版本和 PDF 构建状态，只重发尚未拿到结果的请求。等待写作响应没有应用层计时器。手动停止、关闭标签和退出应用清除进度。
-- 聊天模型和推理强度按标签选择。仅向支持的 OpenAI Responses 模型发送显式选择的 `reasoning.effort`。语音识别仅在点麦克风后申请权限，通过本机 Speech 框架生成可编辑的草稿。
+- 聊天模型和推理强度按标签选择。选择 Default 时省略强度。显式选择时按 Chat Completions、Responses、Messages 三种协议分别发送 `reasoning_effort`、`reasoning.effort`、`output_config.effort`。不支持强度时提示检查设置，不自动重发。
+- `WritingDictation` 仅在用户点麦克风后申请音频权限。AVAudioConverter 将输入转换为单声道 16 kHz Float32，计算短时音量驱动波形，通过匿名管道送给本机 `DictationWorker`。每次听写独立启动 whisper.cpp，默认自动识别，按停顿切分长音频。预览时保留原始草稿，最终文本可编辑，取消时结束子进程。
+- 模型读到文件末尾后，读取结果中的 `boundaries` 记录行数及结束位置。其他文件的有效区间按原流程授权。越界不占用纠错次数，重复无进展仍可暂停和继续。
 - Multi-agent 默认关闭，仅在 OpenAI API 的 GPT-6.3 Astra 项目任务中可选。使用 [Responses 多智能体测试协议](https://developers.openai.com/api/docs/guides/responses-multi-agent)，随请求发送 `OpenAI-Beta: responses_multi_agent=v1` 和 `multi_agent.enabled`，允许最多 3 个并发子助手。每步为独立请求，不依赖服务端会话。应用不提供外部工具，保留 `store: false`，只解析唯一一条来自 `/root` 的 `final_answer`。子助手答复和中间消息不能触发应用操作。选区、Codex 和自定义 API 中均不发送多智能体参数。
 - `ManuscriptChatTurn` 用单一 JSON 约定驱动 Codex、Responses、Chat Completions 和 Messages。主文件前 60 行与相对路径作为起点，模型可请求 read、search、edit、build、pdf 或 done。新读到的区间按稿件版本复用，活动记录带行号。连续两次重复读取或连续 14 步没有新增读取或写入时暂停。仍保留每轮 3 批写入和 4 次编译的防护。上下文保留最近四轮的简短问答，输入按字节限制。模型无法指定终端命令。
 - `ManuscriptWorkspace` 对本地目录逐级打开，拒绝隐藏路径、链接、敏感内容等，仅读取支持的项目文本。写入只限已读取且版本一致的 .tex 和 .bib 精确片段。每批上限 40 处，每轮 12 个文件。预览和应用分别校验。写入前保存历史，按文件交换并核验，出错时尝试回滚。多文件操作不保证断电时整体原子性。撤销检查最新内容，并只恢复本轮触及的文件。
