@@ -35,6 +35,15 @@ final class CodexWriter {
     private let timeout: TimeInterval?
     private let keySource: (Provider) throws -> String?
     private let transport: AnyClass?
+    // Only fixed, local phase descriptions cross into the UI. Never forward
+    // headers, provider diagnostics, or an unvalidated partial response.
+    var onProgress: ((String) -> Void)?
+    private func progress(_ phase: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isCancelled else { return }
+            self.onProgress?(phase)
+        }
+    }
 
     init() {
         timeout = nil
@@ -245,6 +254,7 @@ final class CodexWriter {
     }()
 
     private func localRequest(prompt: String?) throws -> String {
+        if prompt != nil { progress("Running Codex…") }
         guard let cli = try? CodexSetup.cli() else {
             throw Failure("Install ChatGPT with Codex or the Codex CLI, then sign in with ChatGPT.")
         }
@@ -424,17 +434,19 @@ final class CodexWriter {
         settings.timeoutIntervalForResource = interval
         settings.timeoutIntervalForRequest = interval
         if let transport { settings.protocolClasses = [transport] }
-        let reply = Reply(limit: limit)
+        let reply = Reply(limit: limit) { [weak self] in self?.progress($0) }
         let session = URLSession(configuration: settings, delegate: reply, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         guard !isCancelled else { throw Self.cancelled }
         let task = session.dataTask(with: request)
+        progress("Connecting…")
         task.resume()
         let deadline = timeout.map { ProcessInfo.processInfo.systemUptime + $0 }
         while reply.finished.wait(timeout: .now() + 0.05) != .success {
             guard !isCancelled else { throw Self.cancelled }
             if let deadline, ProcessInfo.processInfo.systemUptime >= deadline { throw Self.timedOut }
         }
+        if reply.oversized { throw Failure("The API response was too large to process. Try a narrower request.") }
         guard let response = task.response as? HTTPURLResponse, response.url == request.url, !reply.failed else {
             switch (task.error as? URLError)?.code {
             case .timedOut: throw Self.timedOut
@@ -455,7 +467,23 @@ final class CodexWriter {
             throw Self.apiFailure(response.statusCode, error: error as? [String: Any],
                                   listing: request.httpMethod == "GET", effortSelected: effortSelected)
         }
-        guard let object else { throw Failure("The API returned an unreadable response.") }
+        guard let object else {
+            // Some gateways use 200 even for an empty body or a login page.
+            // Keep the checkpoint, but do not blindly replay a billable POST.
+            let reason: String
+            let start = String(decoding: reply.data.prefix(512), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if reply.data.allSatisfy({ [9,10,13,32].contains($0) }) {
+                reason = "The API returned an empty reply (HTTP 200)."
+            } else if response.mimeType == "text/html" || start.hasPrefix("<") {
+                reason = "A web page arrived instead of API data (HTTP 200). Check the API address and network proxy."
+            } else if response.mimeType == "text/event-stream" || start.hasPrefix("data:") || start.hasPrefix("event:") {
+                reason = "The API sent an unexpected event stream. Check that the endpoint supports non-streaming JSON."
+            } else {
+                reason = "The API reply was incomplete or invalid JSON (HTTP 200)."
+            }
+            throw Failure(reason, resumable: request.httpMethod == "POST")
+        }
         return object
     }
 
@@ -521,6 +549,7 @@ final class CodexWriter {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let secret = try keySource(provider) {
             let key = try Self.validatedKey(secret)
             if format == "messages" { request.setValue(key, forHTTPHeaderField: "x-api-key") }
@@ -564,7 +593,7 @@ final class CodexWriter {
             } else { body["tool_choice"] = "none" }
             if let reasoningEffort { body["reasoning"] = ["effort": reasoningEffort] }
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.withoutEscapingSlashes])
         let object = try send(request, timeout: timeout, limit: Self.responseLimit, effortSelected: reasoningEffort != nil)
         if format == "messages" {
             guard object["type"] as? String == "message", object["role"] as? String == "assistant",
@@ -598,6 +627,19 @@ final class CodexWriter {
             guard output.count == 1 else {
                 throw Failure("Multi-agent did not return a single final answer from the main agent. No action was taken.")
             }
+        } else if output.contains(where: { $0["phase"] as? String == "final_answer" ||
+                                           $0["phase"] as? String == "commentary" }) {
+            // Never join commentary to a final JSON action. Preserve the
+            // ordinary role, completion and content checks below.
+            let messages = output.filter { $0["type"] as? String != "reasoning" }
+            guard messages.allSatisfy({ item in
+                item["type"] as? String == "message" && item["role"] as? String == "assistant" &&
+                completed(item) && ["commentary", "final_answer"].contains(item["phase"] as? String ?? "") &&
+                (item["agent"] == nil || item["agent"] is NSNull ||
+                 (item["agent"] as? [String: Any])?["agent_name"] as? String == "/root")
+            }) else { throw Self.noText }
+            output = messages.filter { $0["phase"] as? String == "final_answer" }
+            guard output.count == 1 else { throw Self.noText }
         }
         var text = ""
         for item in output {
@@ -620,9 +662,21 @@ final class CodexWriter {
     private final class Reply: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let finished = DispatchSemaphore(value: 0)
         let limit: Int
-        init(limit: Int) { self.limit = limit }
+        let progress: (String) -> Void
+        init(limit: Int, progress: @escaping (String) -> Void) {
+            self.limit = limit
+            self.progress = progress
+        }
         var data = Data()
         var failed = false
+        var oversized = false
+
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+                        totalBytesExpectedToSend expected: Int64) {
+            if totalBytesSent == expected { progress("Waiting for reply…") }
+            else if totalBytesSent == bytesSent { progress("Sending request…") }
+        }
 
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -632,10 +686,11 @@ final class CodexWriter {
         }
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             guard self.data.count + data.count <= limit else {
-                failed = true
+                oversized = true
                 dataTask.cancel()
                 return
             }
+            if self.data.isEmpty && !data.isEmpty { progress("Receiving reply…") }
             self.data.append(data)
         }
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

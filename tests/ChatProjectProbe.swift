@@ -10,7 +10,10 @@ private final class LocalAPI: URLProtocol {
     static let oldB = "We track the signal in five scans."
     static let newB = "We track the transmission peak in five scans."
     static let summary = "Use one term in both sections"
-    static let done = "Both sections now use “transmission peak”. The updated PDF contains both changes."
+    static let done = "Both sections now use “transmission peak”. The updated PDF contains both changes.\n"
+        + String(repeating: "检查摘要与结论是否使用一致术语，并保留公式和引用。\n",
+                 count: testMultiAgent ? 2600 : 550) + "End of review."
+    static let missing = "Exercise an empty reply"
     static let auto = "Revise the abstract automatically and check the result."
     static let broken = #"The \unknownFixtureCommand{peak} shifts to the red."#
     static let waiting = "Wait for cancellation"
@@ -96,6 +99,14 @@ private final class LocalAPI: URLProtocol {
             } else {
                 Self.interrupted[step] = raw
                 Self.lock.unlock()
+                if step == 2 && Self.responses && !Self.testMultiAgent {
+                    let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                   headerFields: ["Content-Type":"text/html"])!
+                    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                    client?.urlProtocol(self, didLoad: Data("<html>private diagnostic</html>".utf8))
+                    client?.urlProtocolDidFinishLoading(self)
+                    return
+                }
                 client?.urlProtocol(self, didFailWithError: URLError(step == 2 ? .timedOut : .networkConnectionLost))
                 return
             }
@@ -106,7 +117,8 @@ private final class LocalAPI: URLProtocol {
             hanging = true
             return
         }
-        precondition(input["request"] as? String == (step <= 3 ? Self.prompt : Self.auto))
+        let expected = step <= 3 ? Self.prompt : (step <= 7 ? Self.auto : Self.missing)
+        precondition(input["request"] as? String == expected)
         let answer: Payload
         switch step {
         case 1:
@@ -147,6 +159,11 @@ private final class LocalAPI: URLProtocol {
             let pdf = build["pdf"] as! Payload
             precondition((pdf["firstText"] as! String).contains("transmission peak"))
             answer = ["action":"done", "answer":"The revised abstract now compiles."]
+        case 9:
+            answer = ["action":"done"]
+        case 10:
+            precondition(results.contains("nonempty text string"))
+            answer = ["action":"done", "answer":" \t\n"]
         default: fatalError("Unexpected model call")
         }
         let reply = String(decoding: try! JSONSerialization.data(withJSONObject: answer), as: UTF8.self)
@@ -333,6 +350,12 @@ private final class LocalAPI: URLProtocol {
             wait("interrupted read") { chat.canContinue }
             spin()
             precondition(LocalAPI.count == 1 && chat.busy)
+            if LocalAPI.responses && !LocalAPI.testMultiAgent {
+                let messages = views(chat.view).compactMap { ($0 as? NSTextView)?.string }
+                precondition(messages.contains { $0.contains("web page") && $0.contains("Continue") })
+                precondition(!messages.contains { $0.contains("private diagnostic") })
+                print("Non-JSON HTTP 200 held the current step for manual Continue without exposing the response.")
+            }
             chat.hide()
             chat.present()
             let button = views(chat.view).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Continue" }!
@@ -380,7 +403,21 @@ private final class LocalAPI: URLProtocol {
         checkPDF(edited: true)
         let log = try String(contentsOfFile: paper.info.session + "/build.log", encoding: .utf8)
         precondition(log.contains("-norc") && log.contains("-no-shell-escape"))
-        precondition(views(chat.view).compactMap { ($0 as? NSTextView)?.string }.contains(LocalAPI.done))
+        chat.view.layoutSubtreeIfNeeded()
+        let transcript = views(chat.view).compactMap { $0 as? NSTextView }
+        precondition(LocalAPI.done.utf8.count > (LocalAPI.testMultiAgent ? 180_000 : 32_000))
+        guard let reply = transcript.first(where: { $0.isSelectable && $0.string.utf8.elementsEqual(LocalAPI.done.utf8) }) else {
+            fatalError("The final review was discarded or truncated")
+        }
+        let clipboard = NSPasteboard.withUniqueName()
+        // The reply button copies the entire plain text, independent of
+        // selection. Check the same operation on a private pasteboard.
+        clipboard.clearContents()
+        precondition(clipboard.setString(reply.string, forType: .string))
+        precondition(clipboard.string(forType: .string)?.utf8.elementsEqual(LocalAPI.done.utf8) == true)
+        clipboard.releaseGlobally()
+        precondition(!transcript.contains { $0.string.contains("Retrying") })
+        print("Full \(LocalAPI.done.utf8.count)-byte review displayed without a repeated model call.")
         print("Project chat reviewed two sources, applied both, built locally and sent current PDF feedback.")
         chat.view.onUndo?()
         wait("undo build") { !paper.building && !chat.busy }
@@ -407,6 +444,11 @@ private final class LocalAPI: URLProtocol {
         chat.view.onSend?(LocalAPI.waiting, false, false)
         wait("in-flight request") { LocalAPI.count == 8 }
         if LocalAPI.testResume {
+            wait("per-request clock") {
+                views(chat.view).compactMap { $0 as? NSTextView }.contains {
+                    $0.string.contains("Step 1 · Connecting") && !$0.string.hasSuffix("· 0s")
+                }
+            }
             chat.view.onPause?()
             precondition(chat.canContinue)
             service("second.invalid")
@@ -433,6 +475,15 @@ private final class LocalAPI: URLProtocol {
         precondition(!chat.busy && LocalAPI.count == 8)
         checkSources(edited: false)
         print("Whole-turn undo, cancellation and separate provider authorization passed.")
+        if LocalAPI.testResume {
+            chat.view.onSend?(LocalAPI.missing, false, false)
+            consent(true)
+            wait("pause after one empty-answer correction") { chat.canContinue }
+            precondition(LocalAPI.count == 10 && chat.pendingID == nil)
+            chat.view.onStop?()
+            checkSources(edited: false)
+            print("Empty answers pause after one correction without changing any files.")
+        }
         var drained = false
         if DeskHistory.finishPending({ drained = true }) { wait("history") { drained } }
         app.quitting = true

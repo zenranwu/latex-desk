@@ -39,6 +39,7 @@ private final class Stub: URLProtocol {
             return
         }
         precondition(request.httpMethod == "POST")
+        precondition(request.value(forHTTPHeaderField: "Accept") == "application/json")
         if let timeout = Self.writingTimeout {
             precondition(request.timeoutInterval == timeout)
         } else {
@@ -131,6 +132,11 @@ private final class Stub: URLProtocol {
             payload = #"{"error":{"code":"sensitive","type":"sensitive","message":"sensitive"}}"#
         case "oversize": payload = #"{"data":[{"id":"demo"}],"extra":""# + String(repeating: "x", count: 300000) + #""}"#
         case "malformed": payload = "sensitive"
+        case "empty": payload = " \n "
+        case "html": payload = "<html>sensitive</html>"
+        case "stream": payload = "data: sensitive\n\n"
+        case "incompleteJSON": payload = "{\"sensitive\":"
+        case "phases": payload = #"{"status":"completed","output":[{"type":"message","phase":"commentary","role":"assistant","status":"completed","content":[{"type":"output_text","text":"sensitive"}]},{"type":"message","phase":"final_answer","role":"assistant","status":"completed","content":[{"type":"output_text","text":"final"}]}]}"#
         case "truncated": payload = #"{"status":"incomplete","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"sensitive"}]}]}"#
         case "short": payload = #"{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"sensitive"}}]}"#
         case "ok" where Self.format == "chat": payload = #"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"chat answer"}}]}"#
@@ -191,6 +197,11 @@ private final class Stub: URLProtocol {
                 case .compatible: return "key-compatible"
                 }
             }, transport: Stub.self)
+            var phases = [String]()
+            writer.onProgress = { phase in
+                precondition(Thread.isMainThread && !phase.contains("sensitive"))
+                phases.append(phase)
+            }
             awaitResult(expected, failure: failure, resumable: resumable) { completion in
                 if project {
                     writer.projectStep(provider: provider, model: model, instructions: "rewrite", input: input,
@@ -200,6 +211,9 @@ private final class Stub: URLProtocol {
                                     reasoningEffort: effort, completion: completion)
                 }
                 if cancel { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { writer.cancel() } }
+            }
+            if expected != nil, case .api = provider {
+                precondition(phases.first == "Connecting…" && phases.last == "Receiving reply…")
             }
         }
         try mode("badlogin")
@@ -258,10 +272,19 @@ private final class Stub: URLProtocol {
             request(.api, "api answer", effort: level)
             request(.api, "api answer", project: true, effort: level)
         }
-        for mode in ["401", "429", "500", "malformed", "truncated", "redirect"] {
+        for mode in ["401", "429", "500", "truncated", "redirect"] {
             Stub.mode = mode
             request(.api, nil)
         }
+        for (mode, text) in [("malformed","invalid JSON"), ("incompleteJSON","invalid JSON"),
+                             ("empty","empty reply"), ("html","web page"), ("stream","event stream")] {
+            let before = Stub.requests
+            Stub.mode = mode
+            request(.api, nil, project: true, failure: text, resumable: true)
+            precondition(Stub.requests == before + 1, "Do not automatically replay a paid request")
+        }
+        Stub.mode = "phases"
+        request(.api, "final", project: true)
         for (mode, diagnostic) in [("invalid_api_key", "rejected this key"), ("insufficient_permissions", "Access denied"),
                                    ("model_not_found", "model ID"), ("insufficient_quota", "quota"), ("embedded", "quota"),
                                    ("rate_limit_exceeded", "rate limit"), ("unknown", "request failed")] {
@@ -306,6 +329,9 @@ private final class Stub: URLProtocol {
         request(.compatible(Stub.expected, "chat"), nil, failure: "Default", effort: "xhigh")
         precondition(Stub.requests == preInvalid)
         Stub.expected = customEndpoint
+        Stub.mode = "html"
+        request(.compatible(Stub.expected, "chat"), nil, project: true, failure: "web page", resumable: true)
+        Stub.mode = "ok"
         request(.compatible(Stub.expected, "chat"), "chat answer")
         request(.compatible(Stub.expected, "chat"), "chat answer", effort: "medium")
         request(.compatible(Stub.expected, "chat"), "chat answer", project: true, effort: "xhigh")

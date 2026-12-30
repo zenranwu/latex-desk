@@ -6,6 +6,7 @@ struct WritingAISettings {}
     static func main() throws {
         let root = CommandLine.arguments[1]
         precondition(root.hasPrefix("/private/tmp/desk-chat-turn.") && ProcessInfo.processInfo.environment["HOME"] == root)
+        try checkAnswers()
         NSApplication.shared.setActivationPolicy(.prohibited)
         let app = DeskApp()
         let project = root + "/Sample"
@@ -31,6 +32,7 @@ struct WritingAISettings {}
         defer { paper.ui.window?.close() }
         paper.building = false
         try checkBoundaries(paper)
+        try checkBatches(paper)
         let turn = try ManuscriptChatTurn(paper, settings: WritingAISettings(), prompt: "Read", automatic: false, history: [])
         func read(_ path: String, _ line: Int = 1, _ count: Int = 160, column: Int = 1) throws {
             _ = try turn.read(["files":[["path": path, "startLine": line, "maxLines": count, "startColumn": column]]])
@@ -105,6 +107,66 @@ struct WritingAISettings {}
         let external = try last()
         precondition(external[0]["text"] as? String == String(repeating: "z", count: 11800))
         print("Read reuse, overlap, Unicode continuation, recalled context, batch continuation and stale resume checks passed.")
+    }
+
+    private static func checkBatches(_ paper: Manuscript) throws {
+        let turn = try ManuscriptChatTurn(paper, settings: WritingAISettings(), prompt: "Review", automatic: false, history: [])
+        func batch(_ count: Int, lines: Int) throws -> Payload {
+            let specs: [Payload] = (0..<count).map { ["path":"bulk\($0).tex", "maxLines":lines] }
+            _ = try turn.read(["files":specs])
+            let data = Data(try turn.input().utf8)
+            precondition(data.count <= 100000)
+            let input = try JSONSerialization.jsonObject(with: data) as! Payload
+            return (input["results"] as! [Payload]).last!
+        }
+        do { _ = try batch(7, lines: 1); fatalError("Oversized file batch accepted") } catch is DeskError {}
+        let large = try batch(6, lines: 1)
+        let sent = large["files"] as! [Payload], pending = large["deferred"] as! [Payload]
+        precondition(sent.count + pending.count == 6 && !sent.isEmpty && !pending.isEmpty)
+        precondition(pending.allSatisfy { $0["text"] == nil })
+        let page = try turn.workspace.read(pending[0]["path"] as! String, deferAccess: true)
+        precondition(!turn.workspace.previouslyRead(page))
+        let small = try batch(6, lines: 1)
+        precondition((small["files"] as! [Payload]).count == pending.count && small["deferred"] == nil)
+        precondition(turn.workspace.previouslyRead(page))
+        let chapters = ["extended.tex", "chapter.tex", "short.tex", "skipped.tex", "main.tex", "long.tex"]
+        _ = try turn.read(["files":chapters.map { ["path":$0, "startLine":$0 == "main.tex" ? 61 : 1] as Payload }])
+        let body = try JSONSerialization.jsonObject(with: Data(turn.input().utf8)) as! Payload
+        let last = (body["results"] as! [Payload]).last!
+        precondition((last["files"] as! [Payload]).count == 6)
+        print("Six chapters in one step. Large batches defer unsent text without granting edit access.")
+    }
+
+    private static func checkAnswers() throws {
+        func encoded(_ value: Payload) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+        }
+        for count in [750, 4_500] {
+            let review = String(repeating: "核对每张图的误差范围，保留公式 $x = \\alpha$。\n", count: count) + "Review complete."
+            precondition(review.utf8.count > 32_000 && (review.utf8.count > 180_000) == (count == 4_500))
+            let body = try encoded(["action":"done", "answer":review])
+            let parsed = try ManuscriptChatTurn.parse("```json\n" + body + "\n```")
+            let shown = try ManuscriptChatTurn.finalAnswer(parsed)
+            precondition(shown.utf8.elementsEqual(review.utf8))
+        }
+        for bad: Payload in [[:], ["answer":""], ["answer":"\n \t"], ["answer":17]] {
+            do {
+                _ = try ManuscriptChatTurn.finalAnswer(bad)
+                fatalError("Missing or malformed answer accepted")
+            } catch is ManuscriptChatTurn.MissingAnswer {}
+        }
+        let large = String(repeating: "a", count: 180_001)
+        let readOnly = try ManuscriptChatTurn.parse(encoded(["action":"done", "answer":large, "edits":[["path":"main.tex"]]]))
+        precondition(readOnly["edits"] == nil && readOnly["answer"] as? String == large)
+        for action in ["read", "search", "build", "edit", "pdf", "done"] {
+            let answer = action == "done" ? String(repeating:"b", count: 4 * 1024 * 1024) : large
+            let body = try encoded(["action":action, "answer":answer])
+            do {
+                _ = try ManuscriptChatTurn.parse(body)
+                fatalError("Oversized \(action) accepted")
+            } catch is DeskError {}
+        }
+        print("Long multilingual answers are preserved, empty replies rejected and action limits unchanged.")
     }
 
     private static func checkBoundaries(_ paper: Manuscript) throws {

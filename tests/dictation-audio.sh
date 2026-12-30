@@ -20,5 +20,18 @@ import sys,wave
 with wave.open(sys.argv[1]+'/silence.wav','wb') as f:
     f.setparams((1,2,16000,0,'NONE',''))
     f.writeframes(bytes(2*16000*2))
+# Alternate languages and repeat a phrase deliberately. Feed the longer
+# recording faster than real time to exercise a backed-up pipe and EOF.
+for name, phrases in [('alternating', ['chinese', 'english', 'chinese']),
+                      ('backlog', ['chinese', 'english', 'mixed', 'mixed', 'english', 'chinese'])]:
+    with wave.open(sys.argv[1]+'/'+name+'.wav', 'wb') as output:
+        output.setparams((2,2,48000,0,'NONE',''))
+        for i, phrase in enumerate(phrases):
+            if i or name == 'backlog':
+                output.writeframes(bytes(48000*4))
+            with wave.open(sys.argv[1]+'/'+phrase+'.wav','rb') as part:
+                output.writeframes(part.readframes(part.getnframes()))
+        if name == 'backlog':
+            output.writeframes(bytes(2*48000*4))
 PY
 "$root/Probe" "$worker" "$model" "$root"

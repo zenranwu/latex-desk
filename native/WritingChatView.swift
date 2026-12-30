@@ -657,6 +657,15 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         status.scrollToBeginningOfDocument(nil)
         needsLayout = true
     }
+    // Keep the transcript still on clock ticks and let users copy the status.
+    func setRequestStatus(_ text: String) {
+        guard status.string != text, status.selectedRange().length == 0 else { return }
+        status.string = text
+        let width = status.bounds.width
+        if statusScroll.isHidden || width <= 0 || max(19, ChatStyle.measure(status, width: width).height) != status.bounds.height {
+            needsLayout = true
+        }
+    }
     func setUndoAvailable(_ value: Bool) { canUndo = value; update() }
     func setAutomatic(_ value: Bool) {
         automatic = value
@@ -1043,9 +1052,14 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             inputScroll.frame = NSRect(x: 16, y: 12, width: textWidth, height: shown)
             input.setFrameSize(NSSize(width: textWidth, height: max(required, shown)))
             if !liveScroll.isHidden {
+                // Continue following new words only if the user was already
+                // at the end. A partial or Stop must not interrupt a review.
+                let visible = liveScroll.contentView.bounds
+                let atEnd = liveSpeech.bounds.height - visible.maxY < 4
                 liveScroll.frame = NSRect(x: 16, y: 12 + shown + gap, width: textWidth, height: speechShown)
                 liveSpeech.setFrameSize(NSSize(width: textWidth, height: speechHeight))
-                liveSpeech.scrollToEndOfDocument(nil)
+                if atEnd { liveSpeech.scrollToEndOfDocument(nil) }
+                else { liveScroll.contentView.scroll(to: visible.origin) }
             }
             let controlsY = height - 37
             let available = width - (twoRows ? 20 : 88 + languageWidth) - agentWidth
@@ -1191,6 +1205,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         finishingSpeech = false
         listening = false
         waveform.reset()
+        liveSpeech.scrollToEndOfDocument(nil)
         liveSpeech.string = ""
         refreshLanguage()
         update()
@@ -1227,11 +1242,22 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             switch result {
             case .success(let text):
                 let draft = self.input.string as NSString
-                let insertion = self.input.string == original && range.location != NSNotFound &&
-                    NSMaxRange(range) <= draft.length ? range : NSRange(location: draft.length, length: 0)
-                self.input.insertText(text, replacementRange: insertion)
-                self.setStatus("")
+                // AppKit can select the entire composer when focus returns.
+                // Keep a deliberate local replacement, but never discard a
+                // whole draft because another recording started.
+                let useRange = self.input.string.utf16.elementsEqual(original.utf16) &&
+                    range.location != NSNotFound && NSMaxRange(range) <= draft.length && range.length < draft.length
+                let insertion = useRange ? range : NSRange(location: draft.length, length: 0)
+                let join = insertion.location == draft.length
+                    ? WritingDictation.separator(between: self.input.string, and: text) : ""
+                let addition = join + text
+                self.input.insertText(addition, replacementRange: insertion)
+                self.setStatus(self.dictation.interruption.map { $0 + " Check the partial draft before sending." } ?? "")
                 self.focus()
+                let caret = min(insertion.location + addition.utf16.count, self.input.string.utf16.count)
+                self.input.setSelectedRange(NSRange(location: caret, length: 0))
+                self.layoutSubtreeIfNeeded()
+                self.input.scrollRangeToVisible(self.input.selectedRange())
             case .failure(let error): self.setStatus(error.localizedDescription)
             }
         })

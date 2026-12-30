@@ -1,5 +1,6 @@
 // A private, per-recording worker. stdin = mono float32 PCM at 16 kHz;
-// stdout = P (replace preview) or F (final), followed by UTF-8 and LF.
+// stdout = P (replace current phrase), S (seal phrase), F (last phrase).
+// Each line carries only that phrase as UTF-8 followed by LF.
 // Audio and transcripts stay in memory. The worker has no file output.
 #include "whisper.h"
 #include <algorithm>
@@ -21,27 +22,37 @@ float energy(const float *p, int n) {
     return std::sqrt(sum / n);
 }
 
-// Commit long utterances at a pause. For continuous speech pick the
-// quietest boundary in the last few seconds instead of cutting on a clock.
-int boundary(const std::vector<float> &audio) {
-    const int end = std::min<int>(audio.size(), 26 * rate);
-    if (end < 14 * rate) return 0;
-    int quiet = 0, best = 0;
-    float lowest = 1e6f;
-    for (int i = 11 * rate; i + frame <= end; i += frame) {
-        const float rms = energy(&audio[i], frame);
-        if (rms < .0035f) quiet += frame; else quiet = 0;
-        if (quiet >= rate / 2) return i - quiet / 2;
-        if (i > 21 * rate && rms < lowest) { best = i; lowest = rms; }
-    }
-    return end >= 26 * rate ? best : 0;
-}
+// Inspect every frame, even while inference is catching up. Only previews
+// may be skipped. Leave half the pause as pre-roll for the next phrase.
+struct Phrase {
+    int scanned = 0, lastVoice = 0, best = 0;
+    float peak = 0, lowest = 1e6f;
 
-void append(std::string &to, const std::string &part) {
-    if (part.empty()) return;
-    if (!to.empty() && (static_cast<unsigned char>(to.back()) < 128 ||
-                        static_cast<unsigned char>(part.front()) < 128)) to += ' ';
-    to += part;
+    int boundary(const std::vector<float> &audio) {
+        while (scanned + frame <= static_cast<int>(audio.size())) {
+            const float rms = energy(&audio[scanned], frame);
+            scanned += frame;
+            peak = std::max(rms, peak * .995f);
+            const float floor = std::clamp(peak * .08f, .0025f, .012f);
+            if (rms > floor) lastVoice = scanned;
+            const int quiet = scanned - lastVoice;
+            // A short gap is common between an acronym and a Chinese word.
+            if (lastVoice && quiet >= rate / 2) return lastVoice + quiet / 2;
+            // For uninterrupted speech or a noisy room, bound the amount
+            // of text subject to revision. Prefer a low-energy gap.
+            if (scanned >= 9 * rate && rms < lowest) {
+                best = scanned - frame / 2;
+                lowest = rms;
+            }
+            if (scanned >= 12 * rate) return best;
+        }
+        return 0;
+    }
+};
+
+void emit(char type, const std::string &text) {
+    std::printf("%c%s\n", type, text.c_str());
+    std::fflush(stdout);
 }
 
 bool transcribe(whisper_context *ctx, const char *language, const float *pcm, int n, std::string &text) {
@@ -89,31 +100,44 @@ int main(int argc, char **argv) {
     }
     if (!context) return 3;
     std::vector<float> audio;
-    std::string committed;
+    Phrase phrase;
     size_t rendered = 0;
+    int previewSamples = 0;
     for (;;) {
         float block[1024];
         const auto count = std::fread(block, sizeof(float), 1024, stdin);
         if (std::ferror(stdin)) return 4;
         const bool done = std::feof(stdin);
         audio.insert(audio.end(), block, block + count);
-        if (!done && audio.size() < rendered + rate * 6 / 5) continue;
-        int pending = 0;
-        if (!done && audio.size() < 26 * rate && ioctl(STDIN_FILENO, FIONREAD, &pending) == 0 &&
-            pending >= static_cast<int>(sizeof(block))) continue;
-        if (int split = boundary(audio)) {
+        while (int split = phrase.boundary(audio)) {
             std::string part;
             if (!transcribe(context.get(), argv[2], audio.data(), split, part)) return 5;
-            append(committed, part);
+            // An empty decode seals the last nonempty preview in the app.
+            // Consume exactly that audio, even if a quiet cut fell earlier.
+            if (part.empty() && previewSamples) split = previewSamples;
+            emit('S', part);
             audio.erase(audio.begin(), audio.begin() + split);
+            phrase = {};
+            rendered = 0;
+            previewSamples = 0;
+        }
+        if (!done) {
+            if (!phrase.lastVoice && phrase.scanned >= rate) {
+                const int trim = phrase.scanned - rate / 5;
+                audio.erase(audio.begin(), audio.begin() + trim);
+                phrase = {};
+                continue;
+            }
+            if (!phrase.lastVoice || audio.size() < rendered + rate * 6 / 5) continue;
+            int pending = 0;
+            if (ioctl(STDIN_FILENO, FIONREAD, &pending) == 0 &&
+                pending >= static_cast<int>(sizeof(block))) continue;
         }
         rendered = audio.size();
         std::string part;
         if (!transcribe(context.get(), argv[2], audio.data(), static_cast<int>(audio.size()), part)) return 5;
-        std::string result = committed;
-        append(result, part);
-        std::printf("%c%s\n", done ? 'F' : 'P', result.c_str());
-        std::fflush(stdout);
+        if (!part.empty()) previewSamples = static_cast<int>(audio.size());
+        emit(done ? 'F' : 'P', part);
         if (done) return 0;
     }
 }

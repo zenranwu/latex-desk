@@ -1,10 +1,32 @@
 import AVFoundation
 
-/// Per-composer state. All callbacks run on the main queue. Each partial
-/// replaces the previous hypothesis, and only the final result is a draft.
+/// Per-composer state. All callbacks run on the main queue.
 final class WritingDictation {
     enum Event {
-        case partial(String), final(String), failed(String), level(Float)
+        case partial(String), segment(String), final(String), failed(String), level(Float)
+    }
+
+    static func separator(between left: String, and right: String) -> String {
+        guard let a = left.last, let b = right.first, !a.isWhitespace, !b.isWhitespace,
+              !b.isPunctuation, !"([“‘（".contains(a) else { return "" }
+        return a.isASCII || b.isASCII ? " " : ""
+    }
+
+    // Only the unfinished phrase can be revised. Identical phrases spoken
+    // twice are intentional and must not be deduplicated by text matching.
+    struct Transcript {
+        private(set) var confirmed = ""
+        private var tail = ""
+        var text: String { confirmed + WritingDictation.separator(between: confirmed, and: tail) + tail }
+
+        mutating func update(_ phrase: String, commit: Bool) {
+            let next = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !next.isEmpty { tail = next }
+            if commit {
+                confirmed = text
+                tail = ""
+            }
+        }
     }
 
     protocol Source: AnyObject {
@@ -21,9 +43,10 @@ final class WritingDictation {
     }
 
     var onLevel: ((Float) -> Void)?
+    private(set) var interruption: String?
     private var source: Source?
     private var stopping = false
-    private var latest = ""
+    private var transcript = Transcript()
     private var partial: ((String) -> Void)?
     private var completion: ((Result<String, Error>) -> Void)?
     var isActive: Bool { source != nil }
@@ -38,6 +61,7 @@ final class WritingDictation {
     func start(locale: Locale = Locale(identifier: "mul"), partial: @escaping (String) -> Void,
                completion: @escaping (Result<String, Error>) -> Void) {
         cancel()
+        interruption = nil
         let input = makeSource()
         source = input
         self.partial = partial
@@ -49,12 +73,17 @@ final class WritingDictation {
                 if !self.stopping { self.onLevel?(value) }
             case .partial(let text):
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                self.latest = text
-                self.partial?(text)
+                self.transcript.update(text, commit: false)
+                self.partial?(self.transcript.text)
+            case .segment(let text):
+                self.transcript.update(text, commit: true)
+                if !self.transcript.confirmed.isEmpty { self.partial?(self.transcript.confirmed) }
             case .final(let text):
-                self.complete(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? self.latest : text)
+                self.transcript.update(text, commit: true)
+                self.complete(self.transcript.confirmed)
             case .failed(let reason):
-                self.complete(self.latest, reason: reason)
+                self.interruption = reason
+                self.complete(self.transcript.text, reason: reason)
             }
         }
     }
@@ -86,7 +115,7 @@ final class WritingDictation {
         source = nil
         partial = nil
         completion = nil
-        latest = ""
+        transcript = Transcript()
         stopping = false
         old?.cancel()
     }
@@ -147,6 +176,7 @@ final class DictationStream {
                     guard let type = line.first, let text = String(data: line.dropFirst(), encoding: .utf8) else { continue }
                     if type == 70 { self?.deliver(.final(text)); return } // F
                     if type == 80 { self?.deliver(.partial(text)) } // P
+                    if type == 83 { self?.deliver(.segment(text)) } // S
                 }
             }
             self?.deliver(.failed("Local transcription ended early. Check the installation and try again."))

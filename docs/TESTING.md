@@ -168,3 +168,10 @@ bash tests/codex-writer.sh
 - 构建后运行 `bash tests/dictation-audio.sh`。该测试以本机 Tingting 和 Samantha 合成中英混说、普通话及英文音频，再附一段静音。它使用应用的采样率转换、音量检测、匿名管道及本地模型，检查草稿、预览与静音。测试不会使用麦克风。首次加载可能较慢。
 - `bash tests/writing-chat.sh` 验证语言偏好、输入控件、即时波形及取消操作，生成 `build/chat-dictation.png` 和 `build/chat-models.png`。
 - `bash tests/codex-writer.sh` 核对三种自定义协议、默认省略强度、明确设置与拒绝提示。`bash tests/chat-turn.sh` 和 `bash tests/chat-project.sh --responses --resume` 覆盖越界行、有效文件共存、重复读取后继续和编译回传。
+
+## 0.6.7 连续听写与项目审阅
+
+- `bash tests/dictation.sh` 模拟已确认的前文、末句修订、原句重复、空结果和中断。`bash tests/writing-chat.sh` 覆盖停止后继续、全选保护、局部替换和向上回看预览。
+- 构建后运行 `bash tests/dictation-audio.sh`。自动模式按实时速度听写“中文、英文、中文”，再快速送入六段合成语音，验证暂停、重复、积压和录音末尾静音时的顺序与次数。
+- `bash tests/codex-writer.sh` 模拟各类 HTTP 200 无效回复，验证仅显示本地诊断，等待用户决定是否重发。`bash tests/chat-turn.sh` 核对六文件批次、延后读取的权限与中文长报告。
+- `bash tests/chat-project.sh --responses --resume` 模拟 HTTP 200 返回网页，核对手动继续、外部改稿保护、计时及长回复完整性。再运行 `bash tests/chat-project.sh --resume` 和 `bash tests/chat-project.sh --responses --resume --multi-agent`，验证其他协议和多智能体的回复。测试只使用模拟服务与本机 TeX。

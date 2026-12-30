@@ -10,7 +10,9 @@ final class ManuscriptChatTurn {
     Preserve scientific meaning, citations, LaTeX and math unless explicitly asked. Never fabricate data or references.
     Write summaries and answers in the user's language. Choose one action per turn:
     {"action":"read","files":[{"path":"chapter.tex","startLine":1,"maxLines":160,"startColumn":1}]}
-    Read up to 3 text files. Lines and columns start at 1. Continue only using a supplied nextLine/nextColumn.
+    For a broad review batch up to 6 relevant files per read. Avoid unrelated files. Answer as soon as you have
+    enough evidence. Lines and columns start at 1. Continue only using a supplied nextLine/nextColumn.
+    A deferred range was not sent. Request it in a later batch if still needed.
     A read may return boundaries alongside files. At endOfFile, stop reading that file forward. At endOfLine,
     use nextLine if needed. Never retry an out-of-range position. Boundaries contain no source or edit permission.
     Check results before reading. Reuse visible text. A read returns only missing ranges. If a passage is
@@ -127,6 +129,10 @@ final class ManuscriptChatTurn {
         }
     }
 
+    struct MissingAnswer: LocalizedError {
+        var errorDescription: String? { "Return a nonempty text string in the answer field of the done action." }
+    }
+
     static func parse(_ output: String) throws -> Payload {
         var content = output.trimmingCharacters(in: .whitespacesAndNewlines)
         if content.hasPrefix("```"), content.hasSuffix("```"),
@@ -134,10 +140,33 @@ final class ManuscriptChatTurn {
            ["```", "```json"].contains(content[..<newline].lowercased()) {
             content = String(content[newline...].dropLast(3))
         }
-        guard content.utf8.count <= 180000,
-              let body = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? Payload,
+        // Reviews can be much longer than a tool call, especially in UTF-8.
+        // Above the action limit decode only the display fields, bounded by
+        // the same 4 MiB ceiling as CodexWriter's response envelope.
+        let bytes = content.utf8.count
+        if bytes > 180_000 {
+            struct Review: Decodable {
+                let action: String
+                let answer: String?
+            }
+            guard bytes <= 4 * 1024 * 1024,
+                  let review = try? JSONDecoder().decode(Review.self, from: Data(content.utf8)),
+                  review.action == "done" else {
+                throw DeskError("Only a final text answer can exceed the action size limit.")
+            }
+            return ["action":"done", "answer":review.answer ?? ""]
+        }
+        guard let body = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? Payload,
               body["action"] is String else { throw DeskError("The model must return one valid JSON action.") }
         return body
+    }
+
+    static func finalAnswer(_ request: Payload) throws -> String {
+        guard let answer = request["answer"] as? String,
+              answer.rangeOfCharacter(from: .whitespacesAndNewlines.inverted) != nil else {
+            throw MissingAnswer()
+        }
+        return answer
     }
 
     private static func label(_ excerpt: Payload) -> String {
@@ -189,8 +218,8 @@ final class ManuscriptChatTurn {
     }
 
     func read(_ action: Payload) throws -> String {
-        guard let files = action["files"] as? [Payload], (1...3).contains(files.count) else {
-            throw DeskError("Read one to three text files at a time.")
+        guard let files = action["files"] as? [Payload], (1...6).contains(files.count) else {
+            throw DeskError("Read one to six text files at a time.")
         }
         let pages = try files.map { spec -> Payload in
             guard let path = spec["path"] as? String else { throw DeskError("Specify a project file.") }
@@ -206,6 +235,7 @@ final class ManuscriptChatTurn {
                                       startColumn: index("startColumn", default: 1), deferAccess: true)
         }
         var excerpts = [Payload](), boundaries = [Payload](), labels = [String]()
+        var deferred = [Payload](), addedBytes = 0
         for page in pages {
             guard let path = page["path"] as? String, let token = page["revision"] as? String else {
                 throw DeskError("Cannot verify this source.")
@@ -219,6 +249,14 @@ final class ManuscriptChatTurn {
             let visible = results.flatMap { $0["files"] as? [Payload] ?? [] }
             let new = missing(page, among: visible + excerpts)
             if new.isEmpty { labels.append(Self.label(page)) }
+            // Fit multiple short chapters in one exchange without crowding
+            // the entire request with large files. Unsent ranges grant no edits.
+            let size = try JSONSerialization.data(withJSONObject: new, options: .withoutEscapingSlashes).count
+            if !new.isEmpty && !excerpts.isEmpty && addedBytes + size > 52_000 {
+                deferred.append(page.filter { ["path", "startLine", "startColumn"].contains($0.key) })
+                continue
+            }
+            addedBytes += size
             excerpts += new
         }
         // Rehydrating old pages in a cycle should not look like fresh progress.
@@ -227,6 +265,7 @@ final class ManuscriptChatTurn {
         duplicateReads = recalled ? duplicateReads + 1 : 0
         if !recalled { lastProgress = steps }
         var result: Payload = ["action":"read", "files":excerpts]
+        if !deferred.isEmpty { result["deferred"] = deferred }
         var activity = [String]()
         if !excerpts.isEmpty {
             activity.append((recalled ? "Recalled · " : "Read ") + excerpts.map(Self.label).joined(separator: ", "))

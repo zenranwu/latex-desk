@@ -45,6 +45,7 @@ final class ManuscriptChat {
     private var turn: ManuscriptChatTurn?
     private var undo: ManuscriptWorkspace?
     private var writer: CodexWriter?
+    private var requestTimer: Timer?
     private var ticket = 0
     private var waitingBuild: Int?
     private var pending: Pending?
@@ -266,13 +267,50 @@ final class ManuscriptChat {
         view.setStatus("")
     }
 
-    private func finish(_ message: String = "") {
-        ticket += 1
-        writer?.cancel()
+    deinit { requestTimer?.invalidate() }
+
+    // A retry starts a fresh clock for the same step. A stage transition
+    // changes only its label. Late callbacks from a previous step are ignored.
+    private func startRequest(_ client: CodexWriter, checkpoint: Checkpoint, label: String) {
+        writer = client
+        inflight = checkpoint
+        view.showPause(true)
+        let id = ticket, started = ProcessInfo.processInfo.systemUptime
+        var phase = "Starting…"
+        let render = { [weak self, weak client] in
+            guard let self, let client, self.ticket == id, self.writer === client else { return }
+            let seconds = Int(ProcessInfo.processInfo.systemUptime - started)
+            let elapsed = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
+            self.view.setRequestStatus("\(label) · \(phase) · \(elapsed)")
+        }
+        client.onProgress = { next in
+            guard !next.isEmpty, phase != next else { return }
+            phase = next
+            render()
+        }
+        render()
+        requestTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self, weak client] timer in
+            guard let self, let client, self.ticket == id, self.writer === client else {
+                timer.invalidate()
+                return
+            }
+            if self.visible { render() }
+        }
+    }
+
+    private func endRequest(cancel: Bool = false) {
+        requestTimer?.invalidate()
+        requestTimer = nil
+        if cancel { writer?.cancel() }
         writer = nil
         inflight = nil
-        paused = nil
         view.showPause(false)
+    }
+
+    private func finish(_ message: String = "") {
+        ticket += 1
+        endRequest(cancel: true)
+        paused = nil
         view.setPaused(false)
         turn = nil
         grant = nil
@@ -307,11 +345,8 @@ final class ManuscriptChat {
 
     private func suspend(_ checkpoint: Checkpoint, reason: String) {
         ticket += 1
-        writer?.cancel()
-        writer = nil
-        inflight = nil
+        endRequest(cancel: true)
         paused = checkpoint
-        view.showPause(false)
         view.setPaused(true)
         let note: String
         if case .project(nil) = checkpoint {
@@ -440,17 +475,13 @@ final class ManuscriptChat {
     }
 
     private func generateSelection(_ selection: ReviewedSource, _ settings: WritingAISettings, _ request: String) {
-        view.setStatus("Revising the selection…")
         let id = ticket, client = makeWriter()
-        writer = client
-        inflight = .selection(selection, request)
-        view.showPause(true)
+        startRequest(client, checkpoint: .selection(selection, request), label: "Selection · Step 1")
         client.generate(provider: settings.provider, model: settings.model,
-                        instructions: ManuscriptAssistant.directions, input: request, reasoningEffort: effort) { [weak self] result in
-            guard let self, self.ticket == id, let paper = self.paper else { return }
-            self.writer = nil
-            self.inflight = nil
-            self.view.showPause(false)
+                        instructions: ManuscriptAssistant.directions, input: request, reasoningEffort: effort) { [weak self, weak client] result in
+            guard let self, let client, self.ticket == id, self.writer === client else { return }
+            self.endRequest()
+            guard let paper = self.paper else { self.finish(); return }
             do {
                 try self.verify()
                 if case .failure(let error) = result, CodexWriter.canResume(error) {
@@ -482,18 +513,13 @@ final class ManuscriptChat {
             }
             let input = try inputToRetry ?? turn.input()
             let id = ticket, client = makeWriter()
-            writer = client
-            inflight = .project(input)
-            view.showPause(true)
             let mode = multiAgent ? " · Multi-agent" : ""
-            view.setStatus("\(turn.settings.title)\(mode) is working · Step \(turn.steps)")
+            startRequest(client, checkpoint: .project(input), label: "Step \(turn.steps)\(mode)")
             client.projectStep(provider: turn.settings.provider, model: turn.settings.model,
                                instructions: ManuscriptChatTurn.directions, input: input, reasoningEffort: effort,
-                               multiAgent: multiAgent) { [weak self] result in
-                guard let self, self.ticket == id else { return }
-                self.writer = nil
-                self.inflight = nil
-                self.view.showPause(false)
+                               multiAgent: multiAgent) { [weak self, weak client] result in
+                guard let self, let client, self.ticket == id, self.writer === client else { return }
+                self.endRequest()
                 do {
                     try self.verify()
                     if case .failure(let error) = result, CodexWriter.canResume(error) {
@@ -507,7 +533,8 @@ final class ManuscriptChat {
                     }
                     catch {
                         turn.record(["action":"error", "reason":error.localizedDescription])
-                        guard turn.corrections < 2 else {
+                        let retries = error is ManuscriptChatTurn.MissingAnswer ? 1 : 2
+                        guard turn.corrections < retries else {
                             turn.corrections = 0
                             self.suspend(.project(nil), reason: error.localizedDescription)
                             return
@@ -546,9 +573,7 @@ final class ManuscriptChat {
             inspect(paper, page: page)
             return
         case "done":
-            guard let answer = request["answer"] as? String, !answer.isEmpty, answer.utf8.count <= 32000 else {
-                throw DeskError("Return a concise answer.")
-            }
+            let answer = try ManuscriptChatTurn.finalAnswer(request)
             view.addAssistant(answer)
             history.append(["request":String(turn.prompt.prefix(600)), "answer":String(answer.prefix(1200)),
                             "modified":turn.workspace.changedFiles])

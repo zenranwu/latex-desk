@@ -65,8 +65,9 @@ final class FakeVoice: WritingDictation.Source {
         precondition(sessions[1].cancellations == 1 && mic.isActive)
         sessions[2].report?(.partial("保留草稿"))
         sessions[2].report?(.failed("input changed"))
-        precondition(drafts == ["看一下摘要。", "保留草稿"])
+        precondition(drafts == ["看一下摘要。", "保留草稿"] && mic.interruption == "input changed")
         start("en-US")
+        precondition(mic.interruption == nil)
         mic.cancel()
         sessions[3].report?(.final("do not insert"))
         precondition(!mic.isActive && drafts.count == 2 && problems.isEmpty)
@@ -80,9 +81,43 @@ final class FakeVoice: WritingDictation.Source {
         precondition(mic.isActive)
         sessions[5].report?(.final("a new section in the appendix"))
         precondition(!mic.isActive && drafts.last == "a new section in the appendix")
+
+        start("mul")
+        let multi = sessions.last!
+        multi.report?(.partial("先改"))
+        multi.report?(.segment("先改摘要。"))
+        let prefix = "先改摘要。"
+        multi.report?(.partial("Keep"))
+        precondition(partials.last == prefix + " Keep")
+        multi.report?(.partial("Keep references."))
+        multi.report?(.segment("Keep citations."))
+        multi.report?(.segment("Keep citations."))
+        let repeated = prefix + " Keep citations. Keep citations."
+        precondition(partials.last == repeated)
+        multi.report?(.partial("最后"))
+        multi.report?(.partial("最后检查公式。"))
+        precondition(partials.last == repeated + " 最后检查公式。")
+        mic.stop()
+        multi.report?(.final("最后检查所有公式。"))
+        precondition(drafts.last == repeated + " 最后检查所有公式。")
+
+        start("mul")
+        let paused = sessions.last!
+        paused.report?(.partial("第一句。"))
+        paused.report?(.segment(" "))
+        paused.report?(.segment("第二句。"))
+        paused.report?(.partial("第三句。"))
+        paused.report?(.final(""))
+        precondition(drafts.last == "第一句。第二句。第三句。")
+        start("mul")
+        paused.report?(.segment("discard this delayed event"))
+        sessions.last!.report?(.segment("First."))
+        sessions.last!.report?(.partial("Second."))
+        sessions.last!.report?(.failed("interrupted"))
+        precondition(drafts.last == "First. Second.")
         precondition(WritingDictation.tidy("改latex公式和 PDF引用。") == "改 LaTeX 公式和 PDF 引用。")
         precondition(sessions.allSatisfy { $0.cancellations == 1 })
-        print("Dictation passed with simulated input only: languages, partials, stop, cancel, stale callbacks, interrupted input and access denial.")
+        print("Simulated dictation passed for revisions, repeated phrases, empty finals, stop, cancel, stale callbacks, interruptions and access denial.")
     }
 }
 SWIFT
