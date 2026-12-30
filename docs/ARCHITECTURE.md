@@ -1,9 +1,12 @@
 # 维护设计
 
-## 0.6.0 项目助手和项目库
+## 0.6.5 项目助手和项目库
 
 - 每个编辑标签保留一个 `ManuscriptChat`。首次发送项目任务前确认目录、服务、协议和模型，偏好中按项目路径、卷和目录身份、服务与模型的摘要记录权限。每次继续、应用或回传工具结果前复核权限和设置。跨服务切换会清除会话。取消后丢弃延迟的回调。
-- `ManuscriptChatTurn` 用单一 JSON 约定驱动 Codex、Responses、Chat Completions 和 Messages。主文件前 60 行与相对路径作为起点，模型可请求 read、search、edit、build、pdf 或 done。最多 14 步、3 批写入和 4 次编译。上下文保留最近四轮的简短问答，输入按字节限制。模型无法指定终端命令。
+- `ManuscriptChat` 在内存中保留被打断的模型输入。用户点 Continue 后重新核对目标服务、项目授权、已读文件版本和 PDF 构建状态，只重发尚未拿到结果的请求。等待写作响应没有应用层计时器。手动停止、关闭标签和退出应用清除进度。
+- 聊天模型和推理强度按标签选择。仅向支持的 OpenAI Responses 模型发送显式选择的 `reasoning.effort`。语音识别仅在点麦克风后申请权限，通过本机 Speech 框架生成可编辑的草稿。
+- Multi-agent 默认关闭，仅在 OpenAI API 的 GPT-6.3 Astra 项目任务中可选。使用 [Responses 多智能体测试协议](https://developers.openai.com/api/docs/guides/responses-multi-agent)，随请求发送 `OpenAI-Beta: responses_multi_agent=v1` 和 `multi_agent.enabled`，允许最多 3 个并发子助手。每步为独立请求，不依赖服务端会话。应用不提供外部工具，保留 `store: false`，只解析唯一一条来自 `/root` 的 `final_answer`。子助手答复和中间消息不能触发应用操作。选区、Codex 和自定义 API 中均不发送多智能体参数。
+- `ManuscriptChatTurn` 用单一 JSON 约定驱动 Codex、Responses、Chat Completions 和 Messages。主文件前 60 行与相对路径作为起点，模型可请求 read、search、edit、build、pdf 或 done。新读到的区间按稿件版本复用，活动记录带行号。连续两次重复读取或连续 14 步没有新增读取或写入时暂停。仍保留每轮 3 批写入和 4 次编译的防护。上下文保留最近四轮的简短问答，输入按字节限制。模型无法指定终端命令。
 - `ManuscriptWorkspace` 对本地目录逐级打开，拒绝隐藏路径、链接、敏感内容等，仅读取支持的项目文本。写入只限已读取且版本一致的 .tex 和 .bib 精确片段。每批上限 40 处，每轮 12 个文件。预览和应用分别校验。写入前保存历史，按文件交换并核验，出错时尝试回滚。多文件操作不保证断电时整体原子性。撤销检查最新内容，并只恢复本轮触及的文件。
 - `runtime/build.cjs` 用独立工作目录和固定的 latexmk 参数编译，清理上一次的临时 PDF，禁用自定义配方、rc 和 shell escape。常规手工编译使用原有的信任流程。只对受信任项目启用编译，这些限制不构成通用 TeX 沙箱。`ManuscriptChatPDF` 校验成功状态、文件和当前任务，再提取文字并分类警告。失败后保留旧预览但不回传旧 PDF。
 - 自定义 API 可通过应用启动参数 `--configure-custom-api` 一次性配置。只接受管道送入的 JSON，字段为 address、format、model、apiKey。仅接受 HTTPS，保留默认服务，拒绝覆盖其他自定义设置和已有钥匙串条目。不要把密钥放入命令行或仓库。
@@ -28,7 +31,7 @@
 | 服务 | 请求与凭据 |
 | --- | --- |
 | Codex（默认） | 检查 `codex login status`，仅接受 ChatGPT 登录。在空临时目录运行只读、临时的 `codex exec`，通过标准输入传入请求，跳过用户配置并请求关闭命令、MCP 和搜索工具，系统或组织级配置仍可能生效。使用 Codex 额度，不继承 API 密钥环境变量。 |
-| OpenAI API | 使用官方 Responses 端点，要求单独的 API 密钥，发送 `store: false` 并关闭工具调用。 |
+| OpenAI API | 打开该设置页时用已保存的密钥查询官方 `GET /v1/models`。新输入的密钥只在点 Models 或 Save 后用于查询。选择模型后点 Save 才会保存改动。写作走官方 Responses 端点，发送 `store: false`。单助手请求禁用工具，多助手请求允许服务端助手协作。 |
 | DeepSeek | 直连 https://api.deepseek.com/chat/completions，模型默认为 deepseek-flash。使用该端点专用的 API 密钥。 |
 | Custom API | 支持 Chat Completions、Responses 和 Anthropic Messages。可填完整端点或以 `/v1` 结尾的基础地址。密钥可选，Messages 使用 `x-api-key` 和 `anthropic-version`，其余协议使用 Bearer。 |
 

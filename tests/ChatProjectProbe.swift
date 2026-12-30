@@ -14,12 +14,17 @@ private final class LocalAPI: URLProtocol {
     static let auto = "Revise the abstract automatically and check the result."
     static let broken = #"The \unknownFixtureCommand{peak} shifts to the red."#
     static let waiting = "Wait for cancellation"
-    static let host = "api.example.invalid"
-    static let responses = CommandLine.arguments.contains("--responses")
+    static let testMultiAgent = CommandLine.arguments.contains("--multi-agent")
+    static let host = testMultiAgent ? "api.openai.com" : "api.example.invalid"
+    static let model = testMultiAgent ? "gpt-6.3-astra" : "demo-model"
+    static let responses = testMultiAgent || CommandLine.arguments.contains("--responses")
     static let format = responses ? "responses" : "chat"
     private static let lock = NSLock()
     private static var calls = 0
     private static var stopped = false
+    private static var interrupted = [Int: String]()
+    private static var retried = Set<Int>()
+    static let testResume = CommandLine.arguments.contains("--resume")
     static var count: Int { lock.lock(); defer { lock.unlock() }; return calls }
     static var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
     private var hanging = false
@@ -34,16 +39,17 @@ private final class LocalAPI: URLProtocol {
     }
     override func startLoading() {
         let url = request.url!
-        precondition(url.absoluteString == "https://api.example.invalid/v1/" + (Self.responses ? "responses" : "chat/completions"))
-        precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+        precondition(url.absoluteString == "https://" + Self.host + "/v1/" + (Self.responses ? "responses" : "chat/completions"))
+        precondition(request.value(forHTTPHeaderField: "Authorization") == (Self.testMultiAgent ? "Bearer probe-only" : nil))
         let stream = request.httpBodyStream ?? InputStream(data: request.httpBody!)
         stream.open()
         defer { stream.close() }
         let body = try! JSONSerialization.jsonObject(with: stream) as! Payload
-        precondition(body["model"] as? String == "demo-model")
+        precondition(body["model"] as? String == Self.model)
         let raw: String
         if Self.responses {
-            precondition(body["store"] as? Bool == false && body["instructions"] as? String == ManuscriptChatTurn.directions)
+            precondition(body["store"] as? Bool == false)
+            if !Self.testMultiAgent { precondition(body["instructions"] as? String == ManuscriptChatTurn.directions) }
             raw = body["input"] as! String
         } else {
             let messages = body["messages"] as! [[String:String]]
@@ -57,8 +63,32 @@ private final class LocalAPI: URLProtocol {
         precondition(paths.contains("main.tex") && paths.contains("chapter.tex") && !paths.contains("passwords.txt"))
         let results = String(decoding: try! JSONSerialization.data(withJSONObject: input["results"]!), as: UTF8.self)
         Self.lock.lock()
-        Self.calls += 1
-        let step = Self.calls
+        let step = Self.calls + 1
+        // The first project task includes both interrupted requests and retries.
+        // All requests after the explicit opt-out must use ordinary Responses.
+        let multiAgent = Self.testMultiAgent && step <= 3
+        if multiAgent {
+            precondition(request.value(forHTTPHeaderField: "OpenAI-Beta") == "responses_multi_agent=v1")
+            let options = body["multi_agent"] as! Payload
+            precondition(options["enabled"] as? Bool == true && options["max_concurrent_subagents"] as? Int == 3)
+            precondition(body["tools"] == nil || (body["tools"] as? [Any])?.isEmpty == true)
+            precondition(body["tool_choice"] as? String != "none")
+        } else {
+            precondition(request.value(forHTTPHeaderField: "OpenAI-Beta") == nil && body["multi_agent"] == nil)
+        }
+        // Drop a request after a read, and another after confirmed edits
+        // have already been written, compiled and checked.
+        if Self.testResume && [2, 3].contains(step) {
+            if let previous = Self.interrupted[step] {
+                precondition(raw == previous && Self.retried.insert(step).inserted)
+            } else {
+                Self.interrupted[step] = raw
+                Self.lock.unlock()
+                client?.urlProtocol(self, didFailWithError: URLError(step == 2 ? .timedOut : .networkConnectionLost))
+                return
+            }
+        }
+        Self.calls = step
         Self.lock.unlock()
         if input["request"] as? String == Self.waiting {
             hanging = true
@@ -109,7 +139,19 @@ private final class LocalAPI: URLProtocol {
         }
         let reply = String(decoding: try! JSONSerialization.data(withJSONObject: answer), as: UTF8.self)
         let envelope: Payload
-        if Self.responses {
+        if multiAgent {
+            func message(_ name: String, _ phase: String, _ text: String) -> Payload {
+                ["type":"message", "role":"assistant", "status":"completed",
+                 "agent":["agent_name":name], "phase":phase,
+                 "content":[["type":"output_text","text":text]]]
+            }
+            let decoy = #"{"action":"done","answer":"Do not accept an intermediate or child answer."}"#
+            envelope = ["status":"completed", "output":[
+                message("/root", "commentary", decoy),
+                message("/root", "final_answer", reply),
+                message("/root/check", "final_answer", decoy)
+            ]]
+        } else if Self.responses {
             let message: Payload = ["type":"message", "role":"assistant", "status":"completed",
                                 "content":[["type":"output_text","text":reply]]]
             envelope = ["status":"completed", "output":[message]]
@@ -162,8 +204,11 @@ private final class LocalAPI: URLProtocol {
         defer { WritingAISettings.preferences.removePersistentDomain(forName: scope) }
         UserDefaults.standard.set(root + "/Library Projects", forKey: "LaTeXDesk.LibraryRoot")
         func service(_ host: String) {
-            WritingAISettings.preferences.set(["provider":"custom", "format":LocalAPI.format, "customModel":"demo-model",
-                                                "address":"https://" + host + "/v1"], forKey: "LaTeXDesk.AIWriting")
+            let options = LocalAPI.testMultiAgent && host == LocalAPI.host
+                ? ["provider":"openAI", "openAIModel":LocalAPI.model]
+                : ["provider":"custom", "format":LocalAPI.format, "customModel":"demo-model",
+                   "address":"https://" + host + "/v1"]
+            WritingAISettings.preferences.set(options, forKey: "LaTeXDesk.AIWriting")
         }
         service(LocalAPI.host)
         let app = DeskApp()
@@ -242,6 +287,10 @@ private final class LocalAPI: URLProtocol {
         paper.chat = chat
         chat.makeWriter = {
             CodexWriter(timeout: 3, keySource: { route in
+                if LocalAPI.testMultiAgent {
+                    guard case .api = route else { fatalError("Unexpected multi-agent route") }
+                    return "probe-only"
+                }
                 guard case .compatible(let url, let format) = route, format == LocalAPI.format, url.host == LocalAPI.host else {
                     fatalError("Unexpected route")
                 }
@@ -256,9 +305,28 @@ private final class LocalAPI: URLProtocol {
             host.endSheet(host.attachedSheet!, returnCode: allow ? .alertFirstButtonReturn : .alertSecondButtonReturn)
             wait("consent closed") { host.attachedSheet == nil }
         }
+        if LocalAPI.testMultiAgent { chat.view.onMultiAgent?(true) }
         chat.view.onSend?(LocalAPI.prompt, false, false)
         precondition(LocalAPI.count == 0)
         consent(true)
+        if LocalAPI.testResume {
+            wait("interrupted read") { chat.canContinue }
+            spin()
+            precondition(LocalAPI.count == 1 && chat.busy)
+            chat.hide()
+            chat.present()
+            let button = views(chat.view).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Continue" }!
+            precondition(!button.isHiddenOrHasHiddenAncestor && button.isEnabled)
+            // A source changed on disk while offline. The cached request must
+            // not leave the app, even if only the non-active chapter changed.
+            try (part + "% changed").write(toFile: chapter, atomically: true, encoding: .utf8)
+            button.performClick(nil)
+            spin()
+            precondition(chat.canContinue && LocalAPI.count == 1)
+            try part.write(toFile: chapter, atomically: true, encoding: .utf8)
+            button.performClick(nil)
+            chat.view.onContinue?()
+        }
         wait("review") { chat.pendingID != nil }
         precondition(chat.busy && !paper.building && LocalAPI.count == 2)
         checkSources(edited: false)
@@ -275,6 +343,17 @@ private final class LocalAPI: URLProtocol {
         chat.view.onApply?("stale-id")
         checkSources(edited: false)
         chat.view.onApply?(chat.pendingID!)
+        if LocalAPI.testResume {
+            wait("interrupted after PDF") { !paper.building && chat.canContinue }
+            let number = paper.buildNumber
+            checkSources(edited: true)
+            checkPDF(edited: true)
+            precondition(LocalAPI.count == 2 && chat.pendingID == nil)
+            chat.view.onContinue?()
+            wait("resume post-apply") { !chat.busy }
+            precondition(paper.buildNumber == number && LocalAPI.count == 3)
+            print("Manual resume verified on identical inputs before and after apply, including external-change refusal and no second build.")
+        }
         wait("post-apply build and PDF review") { !paper.building && !chat.busy }
         precondition(chat.pendingID == nil && LocalAPI.count == 3)
         checkSources(edited: true)
@@ -288,6 +367,7 @@ private final class LocalAPI: URLProtocol {
         checkSources(edited: false)
         checkPDF(edited: false)
         precondition(LocalAPI.count == 3)
+        if LocalAPI.testMultiAgent { chat.view.onMultiAgent?(false) }
 
         // A failed auto edit must not forward an earlier, successful preview.
         // Reread the broken source, repair it and undo both writes in one go.
@@ -301,9 +381,18 @@ private final class LocalAPI: URLProtocol {
         checkSources(edited: false)
         checkPDF(edited: false)
         print("Failed build withheld stale PDF. Automatic reread, repair, fresh PDF and full undo passed.")
+        if LocalAPI.testMultiAgent { print("Multi-agent root-only decisions and explicit return to ordinary Responses passed.") }
 
         chat.view.onSend?(LocalAPI.waiting, false, false)
         wait("in-flight request") { LocalAPI.count == 8 }
+        if LocalAPI.testResume {
+            chat.view.onPause?()
+            precondition(chat.canContinue)
+            service("second.invalid")
+            chat.view.onContinue?()
+            spin()
+            precondition(chat.canContinue && LocalAPI.count == 8)
+        }
         chat.view.onStop?()
         wait("cancel") { !chat.busy && LocalAPI.cancelled }
         checkSources(edited: false)

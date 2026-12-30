@@ -58,6 +58,7 @@ th{background:var(--tint);font-weight:600}
 tr:last-child td{border:0}
 mark{background:#ffe6a1;color:#302711;border-radius:2px}
 figure{margin:25px 0}
+figure.composer{max-width:530px;margin-inline:auto}
 figure img{display:block;width:100%;border:1px solid var(--line);border-radius:10px}
 figure button{display:block;width:100%;cursor:zoom-in}
 figcaption{font-size:.82em;color:var(--muted);text-align:center;margin-top:6px}
@@ -90,7 +91,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 </head>
 <body>
 <div id="rail" hidden>
-<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.4</small></div></a>
+<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.5</small></div></a>
 <label class="find"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="query" aria-label="搜索手册" autocomplete="off" placeholder="搜索手册" maxlength="100"><span>⌘F</span></label>
 <nav aria-label="手册目录"></nav>
 </div>
@@ -311,9 +312,23 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <p>历史记录保存在本机，包含项目目录内已保存的 UTF-8 LaTeX、BibTeX、样式和文本文件。每份快照最多 2,000 个文件、合计 20 MB，单文件最多 2 MB。图片、其他二进制文件、隐藏文件、链接和输出目录不参与。相同内容会去重，历史不会自动清理。请另行备份包含图片和附件的完整项目。</p>
 </section>
 
-<section id="chat" data-group="AI 助手" data-keywords="AI Project Chat Selection Review Automatic Apply all Discard Undo Forget Project Access Edit Selection">
+<section id="chat" data-group="AI 助手" data-keywords="AI Project Chat Selection Review Automatic Apply all Discard Undo Forget Project Access Edit Selection Continue Pause Dictation Multi-agent Ultra Astra 多智能体 推理强度 超时 语音输入">
   <h2>让 AI 修改一段话或整篇论文</h2>
   <p>打开稿件，点工具栏的 <strong>AI</strong>，或按 <kbd>⌥⌘A</kbd> 打开 <strong>Manuscript → Project Chat</strong>。右侧会从 PDF 切到聊天。先看顶部的服务名，第一次使用可先<a href="#models">设置模型</a>。内置聊天可以在 <strong>MCP Off</strong> 时使用。</p>
+  <h3>在输入框下方选模型和推理强度</h3>
+  <p>使用 OpenAI API 或提供标准模型列表的自定义接口时，点输入框下方的模型名即可查询当前服务的模型。切换模型会为本标签开启新对话并保留输入草稿，其他标签和全局默认值不变。要改默认值，点顶部齿轮。</p>
+  <p>支持推理强度的 OpenAI 模型会显示 <strong>Default</strong> 或当前档位。较低档位适合快速润色，较高档位可用于复杂推导，可能增加耗时和费用。可选档位随模型变化。选 Default 由服务决定。未知模型和自定义接口不附加推理参数。</p>
+  <figure class="composer"><button aria-label="放大聊天输入框"><img src="images/chat-models.png" alt="聊天输入框下方可选择模型、推理强度和多智能体模式，并使用麦克风。"></button><figcaption>以 GPT-6.3 Astra 为例。输入框底部的选项随服务、模型和编辑范围变化。</figcaption></figure>
+  <h3>用 Multi-agent 分工核对论文</h3>
+  <p>在 <strong>OpenAI API</strong> 下选择 <strong>gpt-6.3-astra</strong> 和 <strong>Project</strong>，点输入框底部的 <strong>Multi-agent</strong>。窗口较窄时找双人图标。开关默认关闭，绿色表示开启。再点一次即可关闭。切换模型、服务或新建对话时会关闭。选区快捷操作一直由单个助手处理。</p>
+  <p>例如，可以说“请分别检查正文和补充材料的符号、单位和图号。请把两边不一致的地方合成一张表，先不要改文件。”主助手按需要分工，汇总后提出下一步操作。保留 <strong>Review</strong>，就能在写入前一起核对建议。</p>
+  <aside><strong>Max 和 Multi-agent 可以分别设置。</strong> Max 调节推理强度。想要类似 Codex Ultra 的并行分工，需单独开启 Multi-agent。此功能使用 OpenAI 的测试版接口，最多同时运行 3 个子助手，可能增加 API 费用。能否使用取决于 API 项目权限。如果接口拒绝请求，请关闭开关后重新发送。</aside>
+  <h3>用麦克风输入指令</h3>
+  <p>需要普通话或英语时，先在 <strong>… → Dictation language</strong> 选择语言。点麦克风开始，初次使用需在 Mac 授予语音识别和麦克风权限。说完再点一次，转写会插入光标所在位置或替换选中的草稿文字。检查后按回车发送。录音不会自动发送。内置语音只使用本机识别，设备不支持时可以在输入框里使用系统听写快捷键。</p>
+  <h3>暂停和继续任务</h3>
+  <p>项目助手在同一轮内复用已读片段。活动记录会标出文件和行号。等待回答时，应用不会在 150 秒强制结束任务。可以手动暂停，遇到断网、服务超时或连续请求相同内容时也会暂停。点 <strong>Continue</strong> 接着处理。中断的请求会重发一次，服务可能再次计费。已完成的写入和编译不会因重试而重复执行。</p>
+  <figure class="composer"><button aria-label="放大暂停和继续按钮"><img src="images/chat-continue.png" alt="暂停的项目聊天保留读取进度，右下角有 Continue 和 End task。"></button><figcaption>选择 Continue 续接，选择 End task 放弃本轮进度。</figcaption></figure>
+  <p>暂停时可以切回 PDF，保留稿件标签即可。进度只保存在本次运行的内存中。若相关文件、授权或服务发生变化，助手会先拦下过期请求。点 <strong>End task</strong> 结束本轮，核对文件后再开始新任务。关闭稿件、退出应用或点停止会清除续接进度。</p>
   <h3>选中一段话，直接润色</h3>
   <ol>
     <li>在左侧源码里框选一段文字。右侧聊天框上方会出现一排快捷按钮。先框选再打开 <strong>AI</strong> 也可以。仅框选不会发送内容。</li>
@@ -345,11 +360,17 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
     <thead><tr><th>选择</th><th>需要准备什么</th></tr></thead>
     <tbody>
       <tr><td>Codex</td><td>安装带 Codex 的 ChatGPT 或 Codex CLI，并在 Codex 中用 ChatGPT 登录。使用现有套餐额度，无需填写 API 密钥。</td></tr>
-      <tr><td>OpenAI API</td><td>填写 OpenAI API 密钥和有权使用的模型 ID。API 用量单独计费。</td></tr>
+      <tr><td>OpenAI API</td><td>输入 API 密钥，从账户的模型列表中选择支持 Responses 的写作模型。API 用量单独计费。</td></tr>
       <tr><td>DeepSeek</td><td>填写 DeepSeek 的 API 密钥及模型 ID。使用其他服务商提供的同名模型时，请选择 Custom API。</td></tr>
       <tr><td>Custom API</td><td>可接入你有权使用的任意兼容 API，包括第三方网关和本地模型服务。向服务方确认接口地址、协议、模型 ID 和认证方式。</td></tr>
     </tbody>
   </table>
+  <h3>从 OpenAI 列表选择模型</h3>
+  <ol>
+    <li>第一次使用或更换密钥时，在 <strong>API key</strong> 输入密钥，点 <strong>Models…</strong>。已有密钥时，打开 <strong>OpenAI API</strong> 会自动加载模型列表。查询只向 OpenAI 获取模型 ID，不发送稿件，也不生成文字。</li>
+    <li>点 <strong>Choose…</strong>，选择支持 Responses 的文字模型。应用会填入完整 ID，点 <strong>Save</strong> 后生效。列表中也可能包含语音、图像等模型，查到 ID 不能保证有写作权限或可用额度。</li>
+    <li>模型名不在列表内时，请先检查是否少写了后缀。应用会提示你重新选择。确认 ID 无误后也可以再次点 <strong>Save</strong> 保留手填值。如果密钥没有查询列表的权限，可以手动输入完整 ID。</li>
+  </ol>
   <h3>配置 Custom API</h3>
   <p>连接信息由你在本机填写。安装包不会预置私人接口、账号或密钥。需要其他协议时，请先确认服务是否提供下列任一种兼容接口。</p>
   <ol>

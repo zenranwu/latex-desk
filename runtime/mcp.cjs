@@ -105,7 +105,7 @@ async function dispatch(message) {
     case 'initialize': {
       const versions=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
       result={protocolVersion:versions.includes(params?.protocolVersion)?params.protocolVersion:versions[0],
-        capabilities:{tools:{},resources:{subscribe:true}},serverInfo:{name:'latex-desk',version:'0.6.4'},instructions};
+        capabilities:{tools:{},resources:{subscribe:true}},serverInfo:{name:'latex-desk',version:'0.6.5'},instructions};
       break;
     }
     case 'ping': result={}; break;

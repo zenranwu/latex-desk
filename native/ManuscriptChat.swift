@@ -29,6 +29,17 @@ final class ManuscriptChat {
     let view = WritingChatView(frame: .zero)
     var makeWriter: () -> CodexWriter = { CodexWriter() }
     private var settings: WritingAISettings?
+    // A tab may override its model, never its endpoint or credentials. The
+    // saved service must still match before each request or continuation.
+    private var savedIdentity: String?
+    private var effort: String?
+    private var multiAgent = false
+    private var canUseMultiAgent: Bool {
+        guard let settings else { return false }
+        return CodexWriter.supportsMultiAgent(settings.provider, model: settings.model)
+    }
+    private var modelLookup: CodexWriter?
+    private var availableModels = [String]()
     private var grant: String?
     private var history = [Payload]()
     private var turn: ManuscriptChatTurn?
@@ -37,6 +48,13 @@ final class ManuscriptChat {
     private var ticket = 0
     private var waitingBuild: Int?
     private var pending: Pending?
+    private enum Checkpoint {
+        case project(String?)
+        case selection(ReviewedSource, String)
+    }
+    private var inflight: Checkpoint?
+    private var paused: Checkpoint?
+    var canContinue: Bool { paused != nil }
     private(set) var pendingID: String?
     private(set) var busy = false
     var visible: Bool { view.superview != nil }
@@ -50,6 +68,19 @@ final class ManuscriptChat {
         paper = manuscript
         view.onClose = { [weak self] in self?.hide() }
         view.onStop = { [weak self] in self?.stop() }
+        view.onPause = { [weak self] in self?.pauseRequest() }
+        view.onContinue = { [weak self] in self?.resume() }
+        view.onModels = { [weak self] in self?.listModels() }
+        view.onModel = { [weak self] model in self?.chooseModel(model) }
+        view.onMultiAgent = { [weak self] enabled in
+            guard let self, !self.busy, self.canUseMultiAgent else { return }
+            self.multiAgent = enabled
+            self.view.setMultiAgent(available: true, enabled: enabled)
+        }
+        view.onEffort = { [weak self] value in
+            guard let self, !self.busy, value.map({ self.efforts.contains($0) }) ?? true else { return }
+            self.effort = value
+        }
         view.onReset = { [weak self] in self?.reset() }
         view.onSettings = { [weak self] in self?.configure() }
         view.onRevoke = { [weak self] in self?.revoke() }
@@ -80,6 +111,8 @@ final class ManuscriptChat {
 
     func hide() {
         guard visible else { return }
+        cancelModelLookup()
+        view.cancelDictation()
         view.removeFromSuperview()
         paper?.ui.showAssistant(nil)
     }
@@ -87,12 +120,71 @@ final class ManuscriptChat {
     func refresh() {
         if !busy {
             let chosen = try? WritingAISettings.current()
-            if settings?.identity != chosen?.identity { reset() }
-            settings = chosen
+            if savedIdentity != chosen?.identity {
+                savedIdentity = chosen?.identity
+                settings = chosen
+                clearForModelChange()
+            }
         }
         view.configure(service: settings?.title ?? "Choose service", destination: settings?.destination ?? "",
                        selection: paper?.current)
+        view.setModel(settings?.model ?? "", efforts: efforts, selected: effort)
+        view.setMultiAgent(available: canUseMultiAgent, enabled: multiAgent)
         selectionChanged()
+    }
+
+    private var efforts: [String] {
+        guard let settings, case .api = settings.provider else { return [] }
+        return WritingModelOptions.efforts(settings.model)
+    }
+
+    private func clearForModelChange() {
+        cancelModelLookup()
+        let draft = view.draft
+        effort = nil
+        reset()
+        if !draft.isEmpty { view.setDraft(draft) }
+    }
+
+    private func cancelModelLookup() {
+        modelLookup?.cancel()
+        modelLookup = nil
+        availableModels.removeAll()
+        view.setLoadingModels(false)
+    }
+
+    private func listModels() {
+        guard visible, !busy, modelLookup == nil, let settings else { return }
+        guard (try? WritingAISettings.current().identity) == savedIdentity else { refresh(); return }
+        guard CodexWriter.modelsURL(for: settings.provider) != nil else { configure(); return }
+        let lookup = makeWriter()
+        modelLookup = lookup
+        view.setLoadingModels(true)
+        lookup.listModels(for: settings.provider) { [weak self] result in
+            guard let self, self.modelLookup === lookup else { return }
+            self.cancelModelLookup()
+            guard self.visible, !self.busy, self.settings?.identity == settings.identity,
+                  (try? WritingAISettings.current().identity) == self.savedIdentity else { return }
+            switch result {
+            case .success(let items):
+                self.availableModels = WritingModelOptions.menuOrder(items, current: settings.model)
+                self.view.setStatus("")
+                self.view.showModels(self.availableModels)
+            case .failure(let error):
+                self.view.setStatus(error.localizedDescription + " You can enter an ID in AI Writing settings.")
+            }
+        }
+    }
+
+    private func chooseModel(_ name: String) {
+        guard !busy, visible, let old = settings, name != old.model, availableModels.contains(name),
+              (try? WritingAISettings.current().identity) == savedIdentity else { return }
+        let host = old.destination.components(separatedBy: " · ").first ?? old.title
+        settings = WritingAISettings(provider: old.provider, model: name, title: old.title,
+                                     destination: host + " · " + name)
+        clearForModelChange()
+        refresh()
+        view.setStatus("New chat on this tab · " + name)
     }
 
     // Selection changes update the local controls only. Snapshot the source
@@ -128,6 +220,8 @@ final class ManuscriptChat {
 
     private func reset() {
         guard !busy else { return }
+        multiAgent = false
+        view.setMultiAgent(available: canUseMultiAgent, enabled: false)
         history.removeAll()
         view.clear()
         view.setAutomatic(false)
@@ -136,6 +230,7 @@ final class ManuscriptChat {
 
     private func configure() {
         guard !busy, let window = paper?.ui.window else { return }
+        cancelModelLookup()
         WritingAISettings.present(on: window) { [weak self] in self?.refresh() }
     }
 
@@ -149,7 +244,7 @@ final class ManuscriptChat {
 
     private func verify() throws {
         guard let paper, !paper.closed, let settings,
-              try WritingAISettings.current().identity == settings.identity else {
+              try WritingAISettings.current().identity == savedIdentity else {
             throw DeskError("The service changed. Check the destination before sending again.")
         }
         if let grant, grant != settings.accessKey(for: paper) || !WritingAISettings.preferences.bool(forKey: grant) {
@@ -158,6 +253,8 @@ final class ManuscriptChat {
     }
 
     private func begin() {
+        cancelModelLookup()
+        view.cancelDictation()
         busy = true
         ticket += 1
         view.setBusy(true)
@@ -168,6 +265,10 @@ final class ManuscriptChat {
         ticket += 1
         writer?.cancel()
         writer = nil
+        inflight = nil
+        paused = nil
+        view.showPause(false)
+        view.setPaused(false)
         turn = nil
         grant = nil
         waitingBuild = nil
@@ -183,11 +284,70 @@ final class ManuscriptChat {
     }
 
     func stop() {
+        cancelModelLookup()
+        view.cancelDictation()
         guard busy else { return }
         if let paper, !paper.closed, waitingBuild == paper.buildNumber, paper.building {
             paper.worker.send(["type":"stop"])
         }
         finish(turn?.workspace.canRestore == true ? "Stopped. Applied edits can be undone." : "Stopped.")
+    }
+
+    // An interrupted request may have reached the provider. Keep one
+    // retryable input in memory. Never resend automatically or replay edits.
+    private func pauseRequest() {
+        guard writer != nil, let inflight else { return }
+        suspend(inflight, reason: "Request paused.")
+    }
+
+    private func suspend(_ checkpoint: Checkpoint, reason: String) {
+        ticket += 1
+        writer?.cancel()
+        writer = nil
+        inflight = nil
+        paused = checkpoint
+        view.showPause(false)
+        view.setPaused(true)
+        let note: String
+        if case .project(nil) = checkpoint {
+            note = "Continue to keep working from this point."
+        } else {
+            note = "Continue retries just this request. Usage may apply again."
+        }
+        view.setStatus(reason + " " + note)
+    }
+
+    private func resume() {
+        guard let checkpoint = paused, busy, visible, let paper, let settings,
+              let host = paper.ui.window, host.attachedSheet == nil else { return }
+        do {
+            try verify()
+            switch checkpoint {
+            case .selection(let selection, _):
+                try selection.check(paper, checkSelection: true)
+            case .project:
+                guard let turn, grant != nil, turn.settings.identity == settings.identity else {
+                    throw DeskError("The project session has changed. Start a new request.")
+                }
+                if let build = turn.checkedBuild, build != paper.buildNumber || paper.outdated {
+                    throw DeskError("The PDF changed while paused. Start a new request.")
+                }
+                try turn.validateResume()
+            }
+        } catch {
+            view.setStatus(error.localizedDescription + " Nothing was sent. End this task to start over.")
+            return
+        }
+        paused = nil
+        view.setPaused(false)
+        begin()
+        switch checkpoint {
+        case .selection(let selection, let input):
+            generateSelection(selection, settings, input)
+        case .project(let input):
+            if input == nil { turn?.continueBatch() }
+            step(retrying: input)
+        }
     }
 
     private func send(_ prompt: String, selection: Bool, automatic: Bool) {
@@ -221,6 +381,7 @@ final class ManuscriptChat {
 
             This sends your instructions, project file names, relevant source and project text files, build diagnostics and extracted PDF text on demand. One task may make several requests and use your plan or API credits.
 
+            \(multiAgent ? "Multi-agent is on. Parallel checks may use more API credits.\n\n" : "")\
             \(automatic ? "Auto is on. Edits will be applied and compiled automatically." : "Review changes together before applying and compiling.") You can forget access from the chat menu.
             """
             panel.addButton(withTitle: "Allow for This Project")
@@ -230,7 +391,8 @@ final class ManuscriptChat {
                 guard let self, self.ticket == id else { return }
                 guard choice == .alertFirstButtonReturn, self.paper?.closed == false,
                       let paper = self.paper, key == settings.accessKey(for: paper),
-                      (try? WritingAISettings.current().identity) == settings.identity else {
+                      (try? WritingAISettings.current().identity) == self.savedIdentity,
+                      self.settings?.identity == settings.identity else {
                     self.finish("No project data sent.")
                     self.view.setDraft(prompt)
                     return
@@ -252,7 +414,7 @@ final class ManuscriptChat {
             let task = try ManuscriptChatTurn(paper, settings: settings, prompt: prompt, automatic: automatic, history: history)
             turn = task
             view.addUser(prompt)
-            view.addActivity("Read " + paper.info.master)
+            view.addActivity(task.initialReadActivity)
             step()
         } catch {
             finish(error.localizedDescription)
@@ -269,15 +431,27 @@ final class ManuscriptChat {
         try selection.check(paper, checkSelection: true)
         let request = try ManuscriptAssistant.request(instruction: prompt, passage: selection.passage)
         view.addUser(label ?? prompt)
+        generateSelection(selection, settings, request)
+    }
+
+    private func generateSelection(_ selection: ReviewedSource, _ settings: WritingAISettings, _ request: String) {
         view.setStatus("Revising the selection…")
         let id = ticket, client = makeWriter()
         writer = client
+        inflight = .selection(selection, request)
+        view.showPause(true)
         client.generate(provider: settings.provider, model: settings.model,
-                        instructions: ManuscriptAssistant.directions, input: request) { [weak self] result in
+                        instructions: ManuscriptAssistant.directions, input: request, reasoningEffort: effort) { [weak self] result in
             guard let self, self.ticket == id, let paper = self.paper else { return }
             self.writer = nil
+            self.inflight = nil
+            self.view.showPause(false)
             do {
                 try self.verify()
+                if case .failure(let error) = result, CodexWriter.canResume(error) {
+                    self.suspend(.selection(selection, request), reason: error.localizedDescription)
+                    return
+                }
                 let text = try result.get()
                 try selection.check(paper, checkSelection: true)
                 _ = try selection.replacing(with: text)
@@ -291,24 +465,40 @@ final class ManuscriptChat {
         }
     }
 
-    private func step() {
+    private func step(retrying inputToRetry: String? = nil) {
         guard let turn else { return }
         do {
             try verify()
-            let input = try turn.input()
+            if inputToRetry == nil && (turn.remaining == 0 || turn.repeatingReads) {
+                suspend(.project(nil), reason: turn.repeatingReads
+                    ? "The model asked for the same text again. No new files were read."
+                    : "No new source or edits for several steps. Your progress is saved.")
+                return
+            }
+            let input = try inputToRetry ?? turn.input()
             let id = ticket, client = makeWriter()
             writer = client
-            view.setStatus("\(turn.settings.title) is working · Step \(turn.steps) of 14")
+            inflight = .project(input)
+            view.showPause(true)
+            let mode = multiAgent ? " · Multi-agent" : ""
+            view.setStatus("\(turn.settings.title)\(mode) is working · Step \(turn.steps)")
             client.projectStep(provider: turn.settings.provider, model: turn.settings.model,
-                               instructions: ManuscriptChatTurn.directions, input: input) { [weak self] result in
+                               instructions: ManuscriptChatTurn.directions, input: input, reasoningEffort: effort,
+                               multiAgent: multiAgent) { [weak self] result in
                 guard let self, self.ticket == id else { return }
                 self.writer = nil
+                self.inflight = nil
+                self.view.showPause(false)
                 do {
                     try self.verify()
+                    if case .failure(let error) = result, CodexWriter.canResume(error) {
+                        self.suspend(.project(input), reason: error.localizedDescription)
+                        return
+                    }
                     let text = try result.get()
                     do { try self.run(ManuscriptChatTurn.parse(text)) }
                     catch {
-                        guard turn.corrections < 2, turn.remaining > 0 else { throw error }
+                        guard turn.corrections < 2 else { throw error }
                         turn.corrections += 1
                         turn.record(["action":"error", "reason":error.localizedDescription])
                         self.view.addActivity("Retrying · " + error.localizedDescription)
@@ -430,12 +620,6 @@ final class ManuscriptChat {
         view.setStatus("Compiling " + paper.info.master + "…")
         paper.build(forChat:true)
         waitingBuild = paper.buildNumber
-        let id = ticket, number = paper.buildNumber
-        DispatchQueue.main.asyncAfter(deadline:.now() + 180) { [weak self] in
-            guard let self, self.ticket == id, self.waitingBuild == number else { return }
-            self.stop()
-            self.view.setStatus("Build timed out. No PDF checked.")
-        }
     }
 
     func buildFinished() {

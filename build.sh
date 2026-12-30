@@ -26,7 +26,7 @@ iconutil -c icns -o build/AppIcon.icns build/AppIcon.iconset
 cp build/AppIcon.icns "$resources/AppIcon.icns"
 cp docs/USER_GUIDE.html "$resources/USER_GUIDE.html"
 mkdir -p "$resources/images"
-for picture in icon library project-chat quick-edit selection-review history; do
+for picture in icon library project-chat quick-edit selection-review history chat-models chat-continue; do
   cp "docs/images/$picture.png" "$resources/images/"
 done
 cp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"

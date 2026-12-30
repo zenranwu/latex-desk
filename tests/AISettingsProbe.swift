@@ -35,17 +35,28 @@ final class CodexWriter {
 
     static var requests = [String]()
     static var listAvailable = true
+    static var rejectKey = false
+    static func rejectedKey(_ error: Error) -> Bool { rejectKey }
+    static var pauseListing = false
+    static var pendingListing: (() -> Void)?
+    static var draftUsed = false
     static func modelsURL(for provider: Provider) -> URL? {
+        if case .api = provider { return URL(string: "https://api.openai.com/v1/models") }
         guard case .compatible(let endpoint, _) = provider, endpoint.scheme == "https" else { return nil }
         return endpoint
     }
     func cancel() {}
-    func listModels(for provider: Provider, completion: @escaping (Result<[String], Error>) -> Void) {
+    func listModels(for provider: Provider, openAIKey: String? = nil, completion: @escaping (Result<[String], Error>) -> Void) {
         Self.requests.append(provider.account)
-        DispatchQueue.main.async {
-            if Self.listAvailable { completion(.success(["demo-1", "demo-2"])) }
-            else { completion(.failure(CocoaError(.fileReadUnknown))) }
+        Self.draftUsed = openAIKey != nil
+        if let openAIKey { precondition(provider.account == "official" && openAIKey == "fixture-official") }
+        let reply = {
+            if !Self.listAvailable { completion(.failure(CocoaError(.fileReadUnknown))) }
+            else if case .api = provider { completion(.success(["embedding-example","gpt-sample","official-model"])) }
+            else { completion(.success(["demo-1", "demo-2"])) }
         }
+        if Self.pauseListing { Self.pendingListing = reply }
+        else { DispatchQueue.main.async(execute: reply) }
     }
 
     private static let lock = NSLock()
@@ -173,6 +184,7 @@ final class CodexWriter {
         var secret: NSSecureTextField { control(NSSecureTextField.self) }
         var tabs: NSSegmentedControl { control(NSSegmentedControl.self) }
         var protocolPicker: NSPopUpButton { control(NSPopUpButton.self) }
+        var choices: NSPopUpButton { all.compactMap { $0 as? NSPopUpButton }.first { $0.pullsDown }! }
         func checkLayout() {
             let content = host.attachedSheet!.contentView!
             content.layoutSubtreeIfNeeded()
@@ -211,11 +223,24 @@ final class CodexWriter {
         precondition(tabs.selectedSegment == 0 && secret.isHidden && CodexWriter.state.reads == 0)
         choose(1)
         checkLayout()
-        precondition(model.stringValue == "gpt-5-mini" && !secret.isHidden && address.isHidden)
+        precondition(model.stringValue.isEmpty && !secret.isHidden && address.isHidden)
+        precondition(!button("Models…").isEnabled && CodexWriter.requests.isEmpty)
         button("Save").performClick(nil)
         precondition(!done && button("Save").isEnabled)
-        edit(model, "official-model")
+        edit(model, "official")
         edit(secret, "fixture-official")
+        precondition(button("Models…").isEnabled && CodexWriter.requests.isEmpty)
+        button("Models…").performClick(nil)
+        waitFor("OpenAI draft key choices") { !choices.isHidden }
+        precondition(CodexWriter.requests == ["official"] && CodexWriter.draftUsed)
+        precondition(CodexWriter.state.secrets.isEmpty && model.stringValue == "official")
+        precondition(choices.itemTitles[1] == "official-model")
+        checkLayout()
+        button("Save").performClick(nil)
+        precondition(!done && CodexWriter.state.secrets.isEmpty)
+        choices.menu?.performActionForItem(at: 1)
+        precondition(model.stringValue == "official-model" && CodexWriter.state.secrets.isEmpty)
+        checkLayout()
         close()
         let reads = CodexWriter.state.reads
         let official = try WritingAISettings.current()
@@ -225,7 +250,48 @@ final class CodexWriter {
         present()
         ready()
         precondition(secret.stringValue.isEmpty && button("Delete Key").isEnabled)
+        waitFor("automatic OpenAI model list") { !choices.isHidden }
+        precondition(CodexWriter.requests == ["official","official"] && !CodexWriter.draftUsed)
+        precondition(model.stringValue == "official-model")
+        edit(secret, "fixture-official")
+        precondition(choices.isHidden && CodexWriter.requests.count == 2)
+        CodexWriter.pauseListing = true
+        button("Save").performClick(nil)
+        precondition(!done && CodexWriter.requests.count == 3 && CodexWriter.pendingListing != nil)
+        CodexWriter.pauseListing = false
+        choose(0)
+        CodexWriter.pendingListing?()
+        CodexWriter.pendingListing = nil
+        precondition(choices.isHidden && secret.stringValue.isEmpty && tabs.selectedSegment == 0)
+        CodexWriter.listAvailable = false
+        choose(1)
+        waitFor("OpenAI model list permission failure") { !all.contains { ($0 as? NSButton)?.title == "Checking…" } }
+        precondition(choices.isHidden && button("Models…").isEnabled)
+        precondition(model.stringValue == "official-model" && CodexWriter.requests.count == 4)
+        CodexWriter.rejectKey = true
+        edit(secret, "fixture-official")
+        for _ in 1...2 {
+            button("Save").performClick(nil)
+            waitFor("invalid OpenAI key") { !done && !all.contains { ($0 as? NSButton)?.title == "Checking…" } }
+        }
+        precondition(!done && CodexWriter.requests.count == 6)
+        CodexWriter.rejectKey = false
+        edit(secret, "")
+        button("Models…").performClick(nil)
+        waitFor("restricted saved key") { !all.contains { ($0 as? NSButton)?.title == "Checking…" } }
+        edit(model, "sk-should-never-be-a-model")
+        button("Save").performClick(nil)
+        precondition(!done)
+        edit(model, "official-model")
+        close()
+        CodexWriter.listAvailable = true
+        present()
+        ready()
+        waitFor("reloaded official model list") { !choices.isHidden }
+        precondition(CodexWriter.requests.count == 8)
+        CodexWriter.requests.removeAll()
         choose(2)
+        precondition(choices.isHidden)
         checkLayout()
         precondition(!button("Models…").isEnabled)
         precondition(!address.isHidden && !button("Save").isEnabled && protocolPicker.indexOfSelectedItem == 0)

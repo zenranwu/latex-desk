@@ -5,31 +5,45 @@ import CryptoKit
 /// One instance per request. Neither route ever retries through the other provider.
 final class CodexWriter {
     enum Provider { case codex, api, compatible(URL, String) }
+    private static let reasoningEfforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
     private struct Failure: LocalizedError {
         let errorDescription: String?
-        init(_ message: String) { errorDescription = message }
+        let rejectedKey: Bool
+        let resumable: Bool
+        init(_ message: String, rejectedKey: Bool = false, resumable: Bool = false) {
+            errorDescription = message
+            self.rejectedKey = rejectedKey
+            self.resumable = resumable
+        }
     }
+    static func rejectedKey(_ error: Error) -> Bool { (error as? Failure)?.rejectedKey == true }
+    // The provider may already have processed a lost request. Only the user
+    // can decide to try the current step again.
+    static func canResume(_ error: Error) -> Bool { (error as? Failure)?.resumable == true }
     private static let cancelled = Failure("Writing request cancelled.")
-    private static let timedOut = Failure("Writing request timed out. Check your connection and try again.")
+    private static let timedOut = Failure("The request timed out before a complete response arrived.", resumable: true)
+    private static let disconnected = Failure("The API connection was interrupted. Check your connection.", resumable: true)
     private static let noText = Failure("No complete text was returned. Try a shorter selection.")
     private static let cliFailed = Failure("Codex could not complete the request. Check your sign-in, usage limits and CLI version.")
+    private static let cliInterrupted = Failure("Codex ended before returning a complete reply.", resumable: true)
     private static let signIn = Failure("Sign in to Codex with ChatGPT. API key logins cannot be used in this mode.")
     private static let keyFailure = Failure("Could not access the API key. Check the login keychain.")
     private static let responseLimit = 4 * 1024 * 1024
     private let lock = NSLock()
     private var stopped = false
-    private let timeout: TimeInterval
+    // Writing has no application deadline. Only tests can inject a short one.
+    private let timeout: TimeInterval?
     private let keySource: (Provider) throws -> String?
     private let transport: AnyClass?
 
     init() {
-        timeout = 150
+        timeout = nil
         keySource = Self.readKey
         transport = nil
     }
 
     #if CODEX_WRITER_PROBE
-    init(timeout: TimeInterval, keySource: @escaping (Provider) throws -> String?, transport: AnyClass) {
+    init(timeout: TimeInterval? = nil, keySource: @escaping (Provider) throws -> String?, transport: AnyClass) {
         self.timeout = timeout
         self.keySource = keySource
         self.transport = transport
@@ -168,6 +182,7 @@ final class CodexWriter {
     }
 
     func generate(provider: Provider, model: String, instructions: String, input: String,
+                  reasoningEffort: String? = nil,
                   completion: @escaping (Result<String, Error>) -> Void) {
         perform({
             guard !self.isCancelled else { throw Self.cancelled }
@@ -182,23 +197,34 @@ final class CodexWriter {
                 """
                 return try self.localRequest(prompt: prompt)
             case .api, .compatible:
-                return try self.apiRequest(provider: provider, model: model, instructions: instructions, input: input)
+                return try self.apiRequest(provider: provider, model: model, instructions: instructions,
+                                           input: input, reasoningEffort: reasoningEffort)
             }
         }, completion: completion)
+    }
+
+    static func supportsMultiAgent(_ provider: Provider, model: String) -> Bool {
+        guard case .api = provider else { return false }
+        return model.range(of: #"^gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$"#, options: .regularExpression) != nil
     }
 
     // The app owns tool execution. All transports see the same JSON state,
     // including tools/results, never a provider-specific tool permission.
     func projectStep(provider: Provider, model: String, instructions: String, input: String,
+                     reasoningEffort: String? = nil, multiAgent: Bool = false,
                      completion: @escaping (Result<String, Error>) -> Void) {
         perform({
             guard !self.isCancelled else { throw Self.cancelled }
+            if multiAgent && !Self.supportsMultiAgent(provider, model: model) {
+                throw Failure("Multi-agent requires GPT-6.3 Astra on the OpenAI API.")
+            }
             switch provider {
             case .codex:
                 return try self.localRequest(prompt: instructions + "\n\n" + input)
             case .api, .compatible:
                 return try self.apiRequest(provider: provider, model: model,
-                                           instructions: instructions, input: input)
+                                           instructions: instructions, input: input, reasoningEffort: reasoningEffort,
+                                           multiAgent: multiAgent)
             }
         }, completion: completion)
     }
@@ -232,7 +258,7 @@ final class CodexWriter {
         guard status.ok, lines == ["Logged in using ChatGPT"] else { throw Self.signIn }
         guard let prompt else { return "Signed in with ChatGPT" }
         let output = try run(cli, in: directory, prompt: prompt)
-        guard output.ok else { throw Self.cliFailed }
+        guard output.ok else { throw Self.cliInterrupted }
         var text: String?
         var done = false
         for line in output.data.split(separator: 10) {
@@ -245,16 +271,17 @@ final class CodexWriter {
                     text = item["text"] as? String
                 }
             case "turn.completed": done = true
-            case "error", "turn.failed": throw Self.cliFailed
+            case "error", "turn.failed": throw Self.cliInterrupted
             default: break
             }
         }
-        guard done, let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.noText }
+        guard done else { throw Self.cliInterrupted }
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.noText }
         return text
     }
 
     // Never put the prompt in argv, environment, logs, or a temporary output file.
-    // Nonblocking I/O keeps cancellation and the deadline effective even for a hung CLI.
+    // Nonblocking I/O keeps cancellation effective even for a hung CLI.
     private func run(_ executable: String, in directory: URL, prompt: String?) throws -> (ok: Bool, data: Data) {
         guard !isCancelled else { throw Self.cancelled }
         let process = Process()
@@ -284,15 +311,18 @@ final class CodexWriter {
             try? writer.close()
             try? reader.close()
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + (prompt == nil ? min(timeout, 12) : timeout)
+        let duration = prompt == nil ? min(timeout ?? 12, 12) : timeout
+        let deadline = duration.map { ProcessInfo.processInfo.systemUptime + $0 }
         var pending = Data((prompt ?? "").utf8)
         var closed = false, eof = false
         var response = Data(), buffer = [UInt8](repeating: 0, count: 16384)
-        while ProcessInfo.processInfo.systemUptime < deadline {
+        while true {
             guard !isCancelled else { throw Self.cancelled }
+            if let deadline, ProcessInfo.processInfo.systemUptime >= deadline { throw Self.timedOut }
             if !pending.isEmpty {
                 let sent = pending.withUnsafeBytes { write(writer.fileDescriptor, $0.baseAddress, $0.count) }
                 if sent > 0 { pending.removeFirst(sent) }
+                else if sent < 0 && errno == EPIPE { throw Self.cliInterrupted }
                 else if sent < 0 && errno != EAGAIN && errno != EINTR { throw Self.cliFailed }
             }
             if pending.isEmpty && !closed { try? writer.close(); closed = true }
@@ -309,12 +339,12 @@ final class CodexWriter {
             if eof && !process.isRunning { return (process.terminationStatus == 0 && pending.isEmpty, response) }
             usleep(15_000)
         }
-        throw Self.timedOut
     }
 
     // Only standard /v1 routes have a predictable models endpoint. Preserve
     // any gateway prefix, scheme, host and port. Never guess at a custom path.
     static func modelsURL(for provider: Provider) -> URL? {
+        if case .api = provider { return URL(string: "https://api.openai.com/v1/models") }
         guard case .compatible(let address, let format) = provider,
               address.scheme == "https", (try? endpoint(address.absoluteString, format: format)) == address,
               var route = URLComponents(url: address, resolvingAgainstBaseURL: false) else { return nil }
@@ -326,45 +356,72 @@ final class CodexWriter {
         return route.url
     }
 
-    func listModels(for provider: Provider, completion: @escaping (Result<[String], Error>) -> Void) {
+    func listModels(for provider: Provider, openAIKey: String? = nil,
+                    completion: @escaping (Result<[String], Error>) -> Void) {
         perform({
-            guard !self.isCancelled, let url = Self.modelsURL(for: provider),
-                  case .compatible(_, let format) = provider else { throw Self.badAddress }
-            // Look up the saved writing endpoint, never the derived listing URL.
-            let key = try self.keySource(provider).map(Self.validatedKey)
+            guard !self.isCancelled else { throw Self.cancelled }
+            guard let url = Self.modelsURL(for: provider) else { throw Self.badAddress }
+            let key: String?, official: Bool
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if format == "messages" {
-                request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-                if let key { request.setValue(key, forHTTPHeaderField: "x-api-key") }
-            } else if let key {
-                request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            switch provider {
+            case .api:
+                // An explicit replacement belongs only to this request. Never
+                // save it or fall back to the old key if validation fails.
+                official = true
+                guard let value = try openAIKey ?? self.keySource(.api) else {
+                    throw Failure("Enter an OpenAI API key to list models.")
+                }
+                let secret = try Self.validatedKey(value)
+                key = secret
+                request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")
+            case .compatible(_, let format):
+                guard openAIKey == nil else { throw Self.badAddress }
+                official = false
+                // Look up the saved writing endpoint, never the derived listing URL.
+                key = try self.keySource(provider).map(Self.validatedKey)
+                if format == "messages" {
+                    request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+                    if let key { request.setValue(key, forHTTPHeaderField: "x-api-key") }
+                } else if let key {
+                    request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+                }
+            case .codex: throw Self.badAddress
             }
-            let data = try self.send(request, timeout: min(self.timeout, 10), limit: 256 * 1024)
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String:Any],
-                  json["error"] == nil || json["error"] is NSNull,
-                  let rows = json["data"] as? [[String:Any]] else { throw Self.noText }
-            var names = Set<String>()
-            for item in rows.prefix(2000) {
+            let json = try self.send(request, timeout: min(self.timeout ?? 10, 10), limit: official ? 2 * 1024 * 1024 : 256 * 1024)
+            let unavailable = Failure("No usable model IDs were returned. Enter a model name manually.")
+            guard let rows = json["data"] as? [[String:Any]] else { throw unavailable }
+            var seen = Set<String>(), names = [String]()
+            for item in rows.prefix(official ? 10000 : 2000) {
                 guard let id = item["id"] as? String, (1...128).contains(id.utf8.count),
                       id.range(of: #"^[A-Za-z0-9][A-Za-z0-9_.:/+-]*\z"#, options: .regularExpression) != nil,
-                      !id.contains(".."), !id.contains("//"), key.map({ !id.contains($0) }) ?? true else { continue }
-                names.insert(id)
-                if names.count == 256 { break }
+                      !id.contains(".."), !id.contains("//"),
+                      id.range(of: #"(?i)(?:^|[.:/+_-])(?:sk|pk|rk|hf|bearer|api[-_]?key|secret|token)[-_]"#,
+                               options: .regularExpression) == nil,
+                      key.map({ !id.localizedCaseInsensitiveContains($0) }) ?? true,
+                      seen.insert(id).inserted else { continue }
+                names.append(id)
+                if names.count == (official ? 2000 : 256) { break }
             }
-            guard !names.isEmpty else { throw Self.noText }
-            return names.sorted()
+            guard !names.isEmpty else { throw unavailable }
+            return official ? names : names.sorted()
         }, completion: completion)
     }
 
-    private func send(_ request: URLRequest, timeout: TimeInterval, limit: Int) throws -> Data {
+    private func send(_ request: URLRequest, timeout: TimeInterval?, limit: Int) throws -> [String: Any] {
+        // URLSession has its own idle and resource defaults. Use a finite
+        // 50-year horizon that fits both Int32 seconds and Int64 nanoseconds.
+        // The OS, network or service can still end a pending request.
+        let interval = timeout ?? (50 * 365 * 24 * 60 * 60)
+        var request = request
+        request.timeoutInterval = interval
         let settings = URLSessionConfiguration.ephemeral
         settings.urlCache = nil
         settings.httpCookieStorage = nil
         settings.urlCredentialStorage = nil
-        settings.timeoutIntervalForResource = timeout
-        settings.timeoutIntervalForRequest = timeout
+        settings.timeoutIntervalForResource = interval
+        settings.timeoutIntervalForRequest = interval
         if let transport { settings.protocolClasses = [transport] }
         let reply = Reply(limit: limit)
         let session = URLSession(configuration: settings, delegate: reply, delegateQueue: nil)
@@ -372,24 +429,68 @@ final class CodexWriter {
         guard !isCancelled else { throw Self.cancelled }
         let task = session.dataTask(with: request)
         task.resume()
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        let deadline = timeout.map { ProcessInfo.processInfo.systemUptime + $0 }
         while reply.finished.wait(timeout: .now() + 0.05) != .success {
             guard !isCancelled else { throw Self.cancelled }
-            guard ProcessInfo.processInfo.systemUptime < deadline else { throw Self.timedOut }
+            if let deadline, ProcessInfo.processInfo.systemUptime >= deadline { throw Self.timedOut }
         }
-        guard let response = task.response as? HTTPURLResponse, response.url == request.url,
-              !reply.failed, response.statusCode == 200 else {
-            if (task.error as? URLError)?.code == .timedOut { throw Self.timedOut }
-            switch (task.response as? HTTPURLResponse)?.statusCode {
-            case 401, 403: throw Failure("The API denied access. Check your API key and model permissions.")
-            case 429: throw Failure("The API usage or rate limit was reached.")
-            default: throw Failure("API request failed. Check your model and connection.")
+        guard let response = task.response as? HTTPURLResponse, response.url == request.url, !reply.failed else {
+            switch (task.error as? URLError)?.code {
+            case .timedOut: throw Self.timedOut
+            case .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
+                 .dnsLookupFailed, .cannotFindHost: throw Self.disconnected
+            default: throw Failure("API request failed. Check your connection.")
             }
         }
-        return reply.data
+        let object = try? JSONSerialization.jsonObject(with: reply.data) as? [String: Any]
+        let error = object?["error"]
+        if response.statusCode != 200 || (error != nil && !(error is NSNull)) {
+            if request.value(forHTTPHeaderField: "OpenAI-Beta") != nil,
+               [400, 403, 422].contains(response.statusCode),
+               let parameter = (error as? [String: Any])?["param"] as? String,
+               parameter == "multi_agent" || parameter.hasPrefix("multi_agent.") {
+                throw Failure("The API rejected Multi-agent. Check beta access or turn it off and try again.")
+            }
+            throw Self.apiFailure(response.statusCode, error: error as? [String: Any], listing: request.httpMethod == "GET")
+        }
+        guard let object else { throw Failure("The API returned an unreadable response.") }
+        return object
     }
 
-    private func apiRequest(provider: Provider, model: String, instructions: String, input: String) throws -> String {
+    // Provider messages can contain credentials and manuscript excerpts. Only
+    // recognized error codes may select one of these fixed local messages.
+    private static func apiFailure(_ status: Int, error: [String: Any]?, listing: Bool) -> Failure {
+        let denied = Failure(listing ? "Model list access denied. Check permissions or enter a model manually."
+                                     : "Access denied. Check the API key’s writing and model permissions.")
+        let invalid = Failure("The API rejected this key. Check that you copied the full, active key.", rejectedKey: true)
+        for case let code as String in [error?["code"], error?["type"]] {
+            switch code {
+            case "invalid_api_key", "authentication_error": return invalid
+            case "insufficient_permissions", "permission_denied", "permission_error": return denied
+            case "model_not_found": return Failure("Model unavailable. Check the exact model ID and your project’s access.")
+            case "insufficient_quota", "billing_hard_limit_reached", "billing_not_active",
+                 "credit_balance_exhausted", "project_spend_limit_exceeded", "organization_spend_limit_exceeded",
+                 "api_key_spend_limit_exceeded", "organization_usage_limit_exceeded":
+                return Failure("API quota unavailable. Check your API billing and usage limits.")
+            case "rate_limit_exceeded", "rate_limit_error":
+                return Failure("API rate limit reached. Please wait and try again.", resumable: true)
+            case "unsupported_country_region_territory": return Failure("This API is unavailable in your region.")
+            default: continue
+            }
+        }
+        switch status {
+        case 401: return invalid
+        case 403: return denied
+        case 408, 504: return timedOut
+        case 429: return Failure("The API usage or rate limit was reached.")
+        case 502, 503: return Failure("The API service is temporarily unavailable.", resumable: true)
+        case 500...599: return Failure("The API service is unavailable. Try again later.")
+        default: return Failure("API request failed. Check your model and connection.")
+        }
+    }
+
+    private func apiRequest(provider: Provider, model: String, instructions: String, input: String,
+                            reasoningEffort: String?, multiAgent: Bool = false) throws -> String {
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.utf8.count <= 256, name.rangeOfCharacter(from: .controlCharacters) == nil
         else { throw Failure("Enter a model name.") }
@@ -397,6 +498,9 @@ final class CodexWriter {
         switch provider {
         case .codex: throw Self.cliFailed
         case .api:
+            if let reasoningEffort, !Self.reasoningEfforts.contains(reasoningEffort) {
+                throw Failure("Choose a supported reasoning effort.")
+            }
             url = URL(string: "https://api.openai.com/v1/responses")!
             format = "responses"
             official = true
@@ -431,14 +535,27 @@ final class CodexWriter {
                 ]
             ])
         } else {
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
+            var body: [String: Any] = [
                 "model": name, "instructions": instructions, "input": input, "store": false,
-                "tools": [], "tool_choice": "none"
-            ])
+                "tools": []
+            ]
+            // Hosted collaboration only. Never expose local tools or an API
+            // credential to a child. Each request returns one proposed action.
+            if official && multiAgent {
+                request.setValue("responses_multi_agent=v1", forHTTPHeaderField: "OpenAI-Beta")
+                body["multi_agent"] = ["enabled": true, "max_concurrent_subagents": 3]
+                body["instructions"] = instructions + "\n" + """
+                Use hosted subagents for independent checks when parallel work will help. Work only with
+                the supplied data. For simple steps such as requesting more source, proceed directly.
+                Only the root agent decides the next action. Reconcile findings into a single JSON action.
+                """
+            } else { body["tool_choice"] = "none" }
+            if official, let reasoningEffort {
+                body["reasoning"] = ["effort": reasoningEffort]
+            }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let data = try send(request, timeout: timeout, limit: Self.responseLimit)
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              object["error"] == nil || object["error"] is NSNull else { throw Self.noText }
+        let object = try send(request, timeout: timeout, limit: Self.responseLimit)
         if format == "messages" {
             guard object["type"] as? String == "message", object["role"] as? String == "assistant",
                   object["stop_reason"] as? String == "end_turn",
@@ -460,7 +577,18 @@ final class CodexWriter {
         func completed(_ item: [String: Any]) -> Bool {
             item["status"] as? String == "completed" || (!official && item["status"] == nil)
         }
-        guard completed(object), let output = object["output"] as? [[String: Any]] else { throw Self.noText }
+        guard completed(object), var output = object["output"] as? [[String: Any]] else { throw Self.noText }
+        if multiAgent {
+            // Child text, intermediate commentary and orchestration events can
+            // look like valid edit requests. None may reach the action parser.
+            output = output.filter {
+                $0["type"] as? String == "message" && $0["phase"] as? String == "final_answer"
+                    && ($0["agent"] as? [String: Any])?["agent_name"] as? String == "/root"
+            }
+            guard output.count == 1 else {
+                throw Failure("Multi-agent did not return a single final answer from the main agent. No action was taken.")
+            }
+        }
         var text = ""
         for item in output {
             if item["type"] as? String == "reasoning" { continue }
@@ -490,6 +618,7 @@ final class CodexWriter {
                         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                         completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
+            task.cancel()
         }
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             guard self.data.count + data.count <= limit else {

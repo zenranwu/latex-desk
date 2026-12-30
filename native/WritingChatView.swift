@@ -434,6 +434,12 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     var onSelectionEdit: ((String) -> Void)?
     var onSelectionDiff: ((String, String, @escaping ([String: Any]?) -> Void) -> Void)?
     var onStop: (() -> Void)?
+    var onContinue: (() -> Void)?
+    var onPause: (() -> Void)?
+    var onModels: (() -> Void)?
+    var onModel: ((String) -> Void)?
+    var onEffort: ((String?) -> Void)?
+    var onMultiAgent: ((Bool) -> Void)?
     var onSettings: (() -> Void)?
     var onClose: (() -> Void)?
     var onReset: (() -> Void)?
@@ -473,6 +479,25 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     private let scope = NSPopUpButton()
     private let policy = NSPopUpButton()
     private let send = NSButton()
+    private let mic = NSButton()
+    private let modelPicker = NSButton()
+    private let effortPicker = NSPopUpButton()
+    private let multiAgent = NSButton()
+    private var multiAgentAvailable = false
+    private let pause = NSButton()
+    private let resume = NSButton()
+    private let endTask = NSButton()
+    private let pausedBar = ChatPlane()
+    private let pausedTitle = ChatStyle.label("Paused", 13, .semibold)
+    private var paused = false
+    private var canPause = false
+    private var modelID = ""
+    private var loadingModels = false
+    private var dictation = WritingDictation()
+    private var speechLocale = ""
+    #if DICTATION_PROBE
+    func injectDictation(_ source: WritingDictation) { dictation = source }
+    #endif
     private let quickBar = ChatPlane()
     private let quickIcon = ChatStyle.icon("selection.pin.in.out", size: 13)
     private let selectedText = ChatStyle.label("", 12.5, .medium, ChatStyle.accent)
@@ -519,6 +544,51 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         file = selection
         update()
     }
+    func setModel(_ id: String, efforts: [String], selected: String?) {
+        modelID = id
+        modelPicker.title = id
+        modelPicker.toolTip = "Model for this tab\n" + id
+        effortPicker.removeAllItems()
+        effortPicker.addItem(withTitle: "Default")
+        for effort in efforts {
+            effortPicker.addItem(withTitle: effort == "xhigh" ? "XHigh" : effort.capitalized)
+            effortPicker.lastItem?.representedObject = effort
+        }
+        for item in effortPicker.itemArray { item.image = ChatStyle.symbol("speedometer", size: 12) }
+        let index = selected.flatMap { efforts.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        effortPicker.selectItem(at: index)
+        effortPicker.isHidden = efforts.isEmpty
+        effortPicker.toolTip = "Reasoning effort for this tab. Higher levels may take longer and cost more."
+        update()
+    }
+    func setLoadingModels(_ value: Bool) {
+        loadingModels = value
+        modelPicker.title = value ? "Loading…" : modelID
+        update()
+    }
+    func setMultiAgent(available: Bool, enabled: Bool) {
+        multiAgentAvailable = available
+        multiAgent.state = available && enabled ? .on : .off
+        update()
+    }
+    func showModels(_ ids: [String]) {
+        guard !busy, !reviewing, !paused, window?.isKeyWindow == true else { return }
+        let menu = NSMenu()
+        for id in ids {
+            let item = menu.addItem(withTitle: id, action: #selector(pickModel(_:)), keyEquivalent: "")
+            item.target = self
+            item.state = id == modelID ? .on : .off
+        }
+        if !ids.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(withTitle: "AI Writing Settings…", action: #selector(settings), keyEquivalent: "").target = self
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: modelPicker.bounds.height), in: modelPicker)
+    }
+    func showPause(_ value: Bool) { canPause = value; update() }
+    func setPaused(_ value: Bool) {
+        paused = value
+        if value { setBusy(false) } else { update() }
+    }
+    var draft: String { input.string }
     func setBusy(_ busy: Bool) {
         self.busy = busy
         if busy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
@@ -619,6 +689,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         append(.proposal(title), text)
     }
     func clear() {
+        cancelDictation()
         clearSelectionProposal()
         for entry in entries { entry.removeFromSuperview() }
         entries.removeAll()
@@ -657,7 +728,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         ChatStyle.button(more, "Chat options", self, #selector(chatOptions), image: "ellipsis")
         ChatStyle.button(close, "Back to PDF", self, #selector(closeChat), image: "xmark")
         for view in [mark, heading, service, undo, reset, more, close, rule, messages, statusScroll, progress,
-                     quickBar, composer, review, context, shortcut] as [NSView] { addSubview(view) }
+                     quickBar, composer, review, pausedBar, context, shortcut] as [NSView] { addSubview(view) }
         for scroll in [messages, inputScroll, statusScroll] {
             scroll.borderType = .noBorder
             scroll.drawsBackground = false
@@ -708,12 +779,34 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         composer.layer?.shadowColor = NSColor.black.cgColor
         composer.layer?.shadowRadius = 6
         composer.layer?.shadowOpacity = 0.055
-        for view in [hint, inputScroll, scope, policy, send] as [NSView] { composer.addSubview(view) }
+        for view in [hint, inputScroll, scope, policy, modelPicker, effortPicker, multiAgent, mic, pause, send] as [NSView] { composer.addSubview(view) }
+        ChatStyle.button(modelPicker, "Choose model", self, #selector(models), image: "chevron.down", title: " Model")
+        modelPicker.imagePosition = .imageTrailing
+        modelPicker.image = ChatStyle.symbol("chevron.down", size: 10)
+        modelPicker.cell?.lineBreakMode = .byTruncatingMiddle
+        modelPicker.font = .systemFont(ofSize: 12.5, weight: .medium)
+        effortPicker.setAccessibilityLabel("Reasoning effort")
+        effortPicker.isHidden = true
+        ChatStyle.button(multiAgent, "Multi-agent", self, #selector(toggleMultiAgent), image: "person.2", title: " Multi-agent")
+        multiAgent.setButtonType(.pushOnPushOff)
+        multiAgent.imageHugsTitle = true
+        multiAgent.font = .systemFont(ofSize: 12.5, weight: .medium)
+        multiAgent.refusesFirstResponder = true
+        multiAgent.toolTip = "Multi-agent · Let the model delegate project work. This can increase API costs."
+        multiAgent.setAccessibilityHelp(multiAgent.toolTip)
+        ChatStyle.panel(multiAgent, fill: .clear, radius: 8)
+        ChatStyle.button(mic, "Dictate message", self, #selector(toggleMic), image: "mic")
+        ChatStyle.button(pause, "Pause request", self, #selector(pauseRequest), image: "pause.fill")
+        ChatStyle.panel(pausedBar, fill: ChatStyle.cloud, radius: 12)
+        ChatStyle.button(endTask, "End task", self, #selector(endPausedTask), title: "End task")
+        ChatStyle.button(resume, "Continue", self, #selector(continueTask), title: "Continue", color: .white)
+        ChatStyle.panel(resume, fill: ChatStyle.accent, radius: 14)
+        for item in [pausedTitle, endTask, resume] as [NSView] { pausedBar.addSubview(item) }
         ChatStyle.text(input, name: "Message", editable: true)
         input.delegate = self
         input.allowsUndo = true
         inputScroll.documentView = input
-        for picker in [scope, policy] {
+        for picker in [scope, policy, effortPicker] {
             picker.isBordered = false
             picker.font = .systemFont(ofSize: 12.5, weight: .medium)
             picker.target = self
@@ -740,13 +833,32 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     }
 
     private func update() {
-        let locked = busy || reviewing
+        let speaking = dictation.isActive
+        let locked = busy || reviewing || paused || speaking
         welcome.isHidden = !entries.isEmpty || locked
         service.isEnabled = !locked
         undo.isHidden = !canUndo
         undo.isEnabled = !locked
         reset.isEnabled = !locked
-        composer.isHidden = reviewing
+        composer.isHidden = reviewing || paused
+        pausedBar.isHidden = !paused
+        mic.isHidden = busy
+        mic.image = ChatStyle.symbol(speaking ? "stop.circle.fill" : "mic", size: speaking ? 19 : 16)
+        mic.contentTintColor = speaking ? ChatStyle.red : ChatStyle.secondary
+        mic.toolTip = speaking ? "Finish dictation" : "Dictate message"
+        mic.setAccessibilityLabel(mic.toolTip)
+        pause.isHidden = !busy || !canPause
+        input.isEditable = !speaking
+        modelPicker.isHidden = modelID.isEmpty
+        modelPicker.isEnabled = !locked && !loadingModels
+        effortPicker.isEnabled = !locked
+        multiAgent.isHidden = !multiAgentAvailable || selectionOnly
+        multiAgent.isEnabled = !locked && !multiAgent.isHidden && !loadingModels
+        let delegated = !multiAgent.isHidden && multiAgent.state == .on
+        multiAgent.image = ChatStyle.symbol(delegated ? "person.2.fill" : "person.2", size: 13)
+        multiAgent.contentTintColor = delegated ? ChatStyle.accent : ChatStyle.secondary
+        multiAgent.layer?.backgroundColor = (delegated ? ChatStyle.pale : NSColor.clear).cgColor
+        shortcut.stringValue = delegated ? "May increase API costs" : "⇧ Return for a new line"
         review.isHidden = !reviewing
         apply.isEnabled = !busy && latestID != nil && (selectionReview?.canApply ?? true)
         discard.isEnabled = !busy
@@ -761,13 +873,13 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         send.image = ChatStyle.symbol(busy ? "stop.fill" : "arrow.up", size: busy ? 12 : 16)
         send.toolTip = busy ? "Stop generation" : "Send message"
         send.setAccessibilityLabel(send.toolTip)
-        send.isEnabled = busy || !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        send.isEnabled = busy || (!locked && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         send.layer?.backgroundColor = (busy ? ChatStyle.ink : send.isEnabled ? ChatStyle.accent : ChatStyle.line).cgColor
         updateSelection()
     }
 
     private func updateSelection() {
-        quickBar.isHidden = selectionLength == 0 || busy || reviewing
+        quickBar.isHidden = selectionLength == 0 || busy || reviewing || paused || dictation.isActive
         let whereTo = [file ?? "", destination].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         if selectionOnly && !reviewing {
             context.stringValue = selectionLength == 0 ? "Select text in the editor before sending."
@@ -800,11 +912,18 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         rule.frame = NSRect(x: 0, y: header - 1, width: w, height: 1)
 
         let footer: CGFloat = tight ? 25 : 32
-        shortcut.isHidden = width < 475 || reviewing || selectionOnly
+        let showCost = !multiAgent.isHidden && multiAgent.state == .on
+        shortcut.isHidden = (!showCost && width < 475) || reviewing || paused || selectionOnly
         context.frame = NSRect(x: edge + 3, y: h - footer + 5, width: width - (shortcut.isHidden ? 6 : 158), height: 16)
         shortcut.frame = NSRect(x: w - edge - 149, y: h - footer + 5, width: 146, height: 16)
         var bottom = h - footer
-        if reviewing {
+        if paused {
+            bottom -= 52
+            pausedBar.frame = NSRect(x: edge, y: bottom, width: width, height: 52)
+            pausedTitle.frame = NSRect(x: 12, y: 17, width: width - 185, height: 20)
+            endTask.frame = NSRect(x: width - 171, y: 12, width: 69, height: 28)
+            resume.frame = NSRect(x: width - 96, y: 12, width: 85, height: 28)
+        } else if reviewing {
             bottom -= 52
             review.frame = NSRect(x: edge, y: bottom, width: width, height: 52)
             reviewTitle.frame = NSRect(x: 11, y: 17, width: width - 185, height: 20)
@@ -814,15 +933,34 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             let textWidth = width - 32
             let required = ChatStyle.measure(input, width: textWidth).height
             let shown = min(max(tight ? 37 : 54, required), min(155, floor(h * 0.23)))
-            let height = shown + 58
+            let hasModel = !modelPicker.isHidden
+            let agentWidth: CGFloat = multiAgent.isHidden ? 0 : (width < 368 ? 32 : 112)
+            let twoRows = hasModel && width < (effortPicker.isHidden ? 496 : 594) + agentWidth
+            let rowGap: CGFloat = twoRows ? 32 : 0
+            let height = shown + 58 + rowGap
             bottom -= height
             composer.frame = NSRect(x: edge, y: bottom, width: width, height: height)
             hint.frame = NSRect(x: 14, y: 12, width: textWidth, height: 20)
             inputScroll.frame = NSRect(x: 16, y: 12, width: textWidth, height: shown)
             input.setFrameSize(NSSize(width: textWidth, height: max(required, shown)))
-            let left = min(111, floor((width - 56) * 0.48))
-            scope.frame = NSRect(x: 10, y: height - 37, width: left, height: 26)
-            policy.frame = NSRect(x: 10 + left, y: height - 37, width: min(119, width - left - 56), height: 26)
+            let controlsY = height - 37
+            let available = width - (twoRows ? 20 : 88) - agentWidth
+            let left = min(111, floor(available * 0.48))
+            let right = min(119, available - left)
+            let top = controlsY - rowGap
+            scope.frame = NSRect(x: 10, y: top, width: left, height: 26)
+            policy.frame = NSRect(x: 10 + left, y: top, width: right, height: 26)
+            multiAgent.imagePosition = agentWidth < 112 ? .imageOnly : .imageLeading
+            multiAgent.frame = NSRect(x: min(width - 10 - agentWidth, policy.frame.maxX + 6),
+                                      y: top, width: agentWidth, height: 26)
+            let start = twoRows ? 12 : 18 + left + right + agentWidth
+            let room = width - 80 - start
+            let effortWidth = effortPicker.isHidden ? 0 : min(97, floor(room * 0.46))
+            let modelWidth = min(226, max(135, ceil(modelPicker.intrinsicContentSize.width) + 14), max(15, room - effortWidth - 5))
+            modelPicker.frame = NSRect(x: start, y: controlsY, width: modelWidth, height: 26)
+            effortPicker.frame = NSRect(x: start + modelWidth + 5, y: controlsY, width: effortWidth, height: 26)
+            mic.frame = NSRect(x: width - 76, y: height - 39, width: 30, height: 30)
+            pause.frame = mic.frame
             send.frame = NSRect(x: width - 41, y: height - 41, width: 32, height: 32)
         }
         if !quickBar.isHidden {
@@ -901,11 +1039,81 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         focus()
     }
     @objc private func settings() { onSettings?() }
+    @objc private func models() { onModels?() }
+    @objc private func pickModel(_ item: NSMenuItem) { onModel?(item.title) }
+    @objc private func continueTask() { if paused { onContinue?() } }
+    @objc private func endPausedTask() { if paused { onStop?() } }
+    @objc private func pauseRequest() { if busy && canPause { onPause?() } }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let host = window {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: host)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: host)
+        }
+        cancelDictation()
+        super.viewWillMove(toWindow: newWindow)
+        if let host = newWindow {
+            NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged),
+                name: NSWindow.didChangeOcclusionStateNotification, object: host)
+            NotificationCenter.default.addObserver(self, selector: #selector(cancelDictation),
+                name: NSWindow.willCloseNotification, object: host)
+        }
+    }
+    @objc private func visibilityChanged() {
+        if window?.occlusionState.contains(.visible) != true { cancelDictation() }
+    }
+    @objc func cancelDictation() {
+        guard dictation.isActive else { return }
+        dictation.cancel()
+        setStatus("")
+        update()
+    }
+    @objc private func toggleMic() {
+        if dictation.isActive {
+            dictation.stop()
+            return
+        }
+        guard !busy, !reviewing, !paused, !input.hasMarkedText() else { return }
+        let range = input.selectedRange()
+        let original = input.string
+        let locale = speechLocale.isEmpty ? Locale.current : Locale(identifier: speechLocale)
+        setStatus("Dictation · Click the microphone again to finish.")
+        dictation.start(locale: locale, partial: { [weak self] text in
+            self?.setStatus(text)
+        }, completion: { [weak self] result in
+            guard let self else { return }
+            self.update()
+            switch result {
+            case .success(let text):
+                let draft = self.input.string as NSString
+                let insertion = self.input.string == original && range.location != NSNotFound &&
+                    NSMaxRange(range) <= draft.length ? range : NSRange(location: draft.length, length: 0)
+                self.input.insertText(text, replacementRange: insertion)
+                self.setStatus("")
+                self.focus()
+            case .failure(let error): self.setStatus(error.localizedDescription)
+            }
+        })
+        update()
+    }
     @objc private func resetChat() { onReset?() }
     @objc private func chatOptions() {
         let menu = NSMenu()
+        let languages = NSMenu()
+        for (name, code) in [("System language", ""), ("普通话", "zh-CN"), ("English", "en-US")] {
+            let row = languages.addItem(withTitle: name, action: #selector(language(_:)), keyEquivalent: "")
+            row.target = self
+            row.representedObject = code
+            row.state = code == speechLocale ? .on : .off
+        }
+        menu.addItem(withTitle: "Dictation language", action: nil, keyEquivalent: "").submenu = languages
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Forget Project Access", action: #selector(revoke), keyEquivalent: "").target = self
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height), in: more)
+    }
+    @objc private func language(_ item: NSMenuItem) {
+        cancelDictation()
+        speechLocale = item.representedObject as? String ?? ""
     }
     @objc private func revoke() { onRevoke?() }
     @objc private func closeChat() { onClose?() }
@@ -919,7 +1127,18 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         onApply?(latestID)
     }
     @objc private func discardChanges() { onDiscard?() }
+    @objc private func toggleMultiAgent() {
+        guard multiAgent.isEnabled, multiAgentAvailable, !selectionOnly else { return }
+        onMultiAgent?(multiAgent.state == .on)
+        update()
+        focus()
+    }
     @objc private func choice(_ sender: NSPopUpButton) {
+        if sender === effortPicker {
+            onEffort?(sender.selectedItem?.representedObject as? String)
+            focus()
+            return
+        }
         if sender === scope, !selectionOnly, let saved = beforeCustom {
             beforeCustom = nil
             policy.selectItem(at: saved.automatic ? 1 : 0)
@@ -932,7 +1151,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
 
     @objc private func submit() {
         if busy { onStop?(); return }
-        guard !reviewing, !input.hasMarkedText(), let onSend else { return }
+        guard !reviewing, !paused, !dictation.isActive, !input.hasMarkedText(), let onSend else { return }
         let prompt = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         input.string = ""
@@ -948,6 +1167,10 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     }
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.cancelOperation(_:)), dictation.isActive {
+            cancelDictation()
+            return true
+        }
         guard selector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }
         if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
             textView.insertNewlineIgnoringFieldEditor(nil)

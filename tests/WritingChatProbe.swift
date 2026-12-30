@@ -1,5 +1,15 @@
 import Cocoa
 
+private final class FakeDictationInput: WritingDictation.Source {
+    var report: ((WritingDictation.Event) -> Void)?
+    var stopped = false, cancelled = false
+    func begin(_ locale: Locale, report: @escaping (WritingDictation.Event) -> Void) {
+        self.report = report
+    }
+    func stop() { stopped = true }
+    func cancel() { cancelled = true }
+}
+
 /// Exercise only the view. The probe has no provider, keychain or project code.
 @main enum WritingChatProbe {
     static func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(views) }
@@ -15,6 +25,12 @@ import Cocoa
         host.appearance = NSAppearance(named: .aqua)
         host.isReleasedWhenClosed = false
         let chat = WritingChatView(frame: .zero)
+        var recordings = [FakeDictationInput]()
+        chat.injectDictation(WritingDictation {
+            let input = FakeDictationInput()
+            recordings.append(input)
+            return input
+        })
         host.contentView = chat
         chat.configure(service: "Codex", destination: "Codex · ChatGPT", selection: "main.tex")
         let actions = views(chat).compactMap { $0 as? NSButton }
@@ -41,10 +57,14 @@ import Cocoa
                 if button.enclosingScrollView == nil {
                     precondition(chat.bounds.contains(rect), "Control outside window \(button)")
                 }
+                if let scroll = input.enclosingScrollView,
+                   !scroll.isHiddenOrHasHiddenAncestor && button.superview === scroll.superview {
+                    precondition(!button.frame.intersects(scroll.frame), "Control overlaps message field \(button)")
+                }
                 for other in controls where other !== button {
                     guard other.superview === button.superview else { continue }
                     precondition(!button.frame.intersects(other.frame),
-                                 "Overlapping controls \(button) / \(other)")
+                                 "Overlapping controls \(button.accessibilityLabel() ?? button.title) \(button.frame) / \(other.accessibilityLabel() ?? other.title) \(other.frame) at \(chat.frame.width) pt")
                 }
             }
         }
@@ -300,7 +320,141 @@ import Cocoa
         precondition(!views(chat).compactMap { $0 as? NSTextView }.contains { $0.accessibilityLabel() == "Suggested LaTeX" })
         precondition(views(chat).compactMap { $0 as? NSTextView }.contains { $0.string == "Applied to main.tex" })
         precondition(input.string == draft && scope.title == "Project" && chat.automatic)
+
+        // Exercise only native controls and callbacks, never a live provider.
+        chat.clear()
+        chat.setSelectionLength(0)
+        chat.setAutomatic(false)
+        chat.setUndoAvailable(false)
+        sent = nil
+        let model = "gpt-6.3-astra"
+        var modelRequests = 0, chosen = "", levels = [String?]()
+        chat.onModels = { modelRequests += 1 }
+        chat.onModel = { chosen = $0 }
+        chat.onEffort = { levels.append($0) }
+        chat.configure(service: "OpenAI API", destination: "api.openai.com · " + model, selection: "main.tex")
+        chat.setModel(model, efforts: WritingModelOptions.efforts(model), selected: "high")
+        let picker = control("Choose model")
+        let effort = control("Reasoning effort") as! NSPopUpButton
+        let agents = control("Multi-agent")
+        var toggles = [Bool]()
+        chat.onMultiAgent = { toggles.append($0) }
+        precondition(agents.isHidden && agents.state == .off)
+        chat.setMultiAgent(available: true, enabled: false)
+        precondition(agents.state == .off && agents.isEnabled && agents.toolTip?.contains("API costs") == true)
+        click("Multi-agent")
+        layout()
+        precondition(agents.state == .on && toggles == [true] && sent == nil)
+        precondition(fields.contains { !$0.isHidden && $0.stringValue.contains("API costs") })
+        precondition(picker.title == model && effort.title == "High")
+        precondition(effort.itemTitles == ["Default", "Low", "Medium", "High", "XHigh", "Max"])
+        for width in [370, 393, 394, 500, 633, 634, 636, 745, 746, 820] {
+            host.setContentSize(NSSize(width: width, height: width < 600 ? 400 : 650))
+            layout()
+            precondition(!picker.isHiddenOrHasHiddenAncestor && !effort.isHiddenOrHasHiddenAncestor)
+            precondition(picker.frame.width > 100 && effort.frame.width > 65)
+            precondition(!agents.isHiddenOrHasHiddenAncestor && agents.state == .on)
+            precondition(agents.imagePosition == (width < 394 ? .imageOnly : .imageLeading))
+        }
+        host.setContentSize(NSSize(width: 636, height: 594))
+        try capture("chat-models")
+        scope.selectItem(at: 1)
+        precondition(scope.sendAction(scope.action, to: scope.target))
+        layout()
+        precondition(agents.isHidden && !agents.isEnabled && toggles == [true])
+        scope.selectItem(at: 0)
+        precondition(scope.sendAction(scope.action, to: scope.target))
+        precondition(agents.state == .on)
+        chat.setReviewPending(true)
+        precondition(agents.isHiddenOrHasHiddenAncestor && !agents.isEnabled)
+        chat.setReviewPending(false)
+        click("Choose model")
+        precondition(modelRequests == 1)
+        chat.setLoadingModels(true)
+        precondition(!picker.isEnabled && !agents.isEnabled)
+        chat.setLoadingModels(false)
+        precondition(picker.isEnabled && picker.title == model)
+        // Dispatch the menu item's native action without entering a modal menu loop.
+        let item = NSMenuItem(title: "gpt-6-luna", action: NSSelectorFromString("pickModel:"), keyEquivalent: "")
+        precondition(NSApp.sendAction(item.action!, to: chat, from: item) && chosen == item.title)
+        for title in ["Max", "Default", "High"] {
+            effort.selectItem(withTitle: title)
+            precondition(effort.sendAction(effort.action, to: effort.target))
+        }
+        precondition(levels == ["max", nil, "high"] && sent == nil)
+        precondition(agents.state == .on && toggles == [true])
+        click("Multi-agent")
+        precondition(agents.state == .off && toggles == [true, false])
+        chat.setMultiAgent(available: false, enabled: true)
+        precondition(agents.isHidden && agents.state == .off && !agents.isEnabled)
+        chat.setModel("example-model", efforts: [], selected: "high")
+        layout()
+        precondition(effort.isHiddenOrHasHiddenAncestor)
+        chat.setModel(model, efforts: WritingModelOptions.efforts(model), selected: "high")
+        chat.setMultiAgent(available: true, enabled: false)
+
+        let originalDraft = "请检查这篇论文。"
+        chat.setDraft(originalDraft)
+        input.setSelectedRange((originalDraft as NSString).range(of: "这篇论文"))
+        click("Dictate message")
+        layout()
+        precondition(recordings.count == 1 && !control("Send message").isEnabled && !input.isEditable)
+        precondition(!picker.isEnabled && !effort.isEnabled && !agents.isEnabled)
+        recordings[0].report?(.partial("摘要和"))
+        precondition(chat.textView(input, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        precondition(chat.draft == originalDraft && sent == nil)
+        click("Finish dictation")
+        precondition(recordings[0].stopped && !control("Send message").isEnabled)
+        recordings[0].report?(.final("摘要和结论"))
+        precondition(input.isEditable && chat.draft == "请检查摘要和结论。" && sent == nil)
+        precondition(picker.isEnabled && effort.isEnabled && control("Send message").isEnabled)
+        click("Dictate message")
+        precondition(chat.textView(input, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        precondition(recordings[1].cancelled && input.isEditable && sent == nil)
+
+        chat.setDraft("")
+        chat.addUser("请核对摘要与结论是否一致，保留所有公式和引用。")
+        chat.addActivity("Read main.tex · lines 1–60")
+        chat.addActivity("Read sections/abstract.tex and sections/conclusion.tex")
+        var pauses = 0, resumes = 0
+        chat.onPause = { pauses += 1 }
+        chat.onContinue = { resumes += 1 }
+        chat.setBusy(true)
+        chat.showPause(true)
+        layout()
+        precondition(!picker.isEnabled && !effort.isEnabled && !agents.isEnabled && control("Dictate message").isHiddenOrHasHiddenAncestor)
+        click("Pause request")
+        precondition(pauses == 1 && stopped == 1)
+        chat.showPause(false)
+        chat.setPaused(true)
+        precondition(!agents.isEnabled && agents.isHiddenOrHasHiddenAncestor)
+        chat.setStatus("The connection was interrupted. Continue from the last step when you’re ready.")
+        try capture("chat-continue")
+        host.setContentSize(NSSize(width: 370, height: 400))
+        layout()
+        precondition(picker.isHiddenOrHasHiddenAncestor && control("Send message").isHiddenOrHasHiddenAncestor)
+        click("Continue")
+        precondition(resumes == 1 && sent == nil)
+        chat.setPaused(false)
+        chat.setBusy(true)
+        layout()
+        precondition(control("Continue").isHiddenOrHasHiddenAncestor)
+        chat.setPaused(true)
+        click("End task")
+        precondition(stopped == 2 && resumes == 1 && sent == nil)
+        chat.setPaused(false)
+        chat.setStatus("")
+        layout()
+        // Removing a chat from its window must cancel audio, even when
+        // a transcription callback has already been queued.
+        chat.setDraft(originalDraft)
+        click("Dictate message")
+        recordings[2].report?(.partial("临时输入"))
+        host.contentView = NSView()
+        recordings[2].report?(.final("迟到的识别结果"))
+        precondition(recordings[2].cancelled && input.isEditable && chat.draft == originalDraft && sent == nil)
         host.close()
+        print("Chat model, effort, project-only multi-agent toggle, pause, continue, end task and simulated voice input passed.")
         print("Project chat passed with isolated fixtures, editable suggestions, inline comparison, draft recovery and narrow layouts.")
     }
 }

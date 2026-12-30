@@ -12,6 +12,9 @@ private final class Stub: URLProtocol {
     static var expected: URL!
     static var authorization: String?
     static var format = "responses"
+    static var effort: String?
+    static var multiAgent = false
+    static var writingTimeout: TimeInterval?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -19,17 +22,28 @@ private final class Stub: URLProtocol {
         Self.requests += 1
         let url = request.url!
         precondition(url == Self.expected, "Unexpected endpoint or redirect")
+        precondition(request.value(forHTTPHeaderField: "OpenAI-Beta") == (Self.multiAgent ? "responses_multi_agent=v1" : nil))
         if url.path.hasSuffix("/v1/models") {
             precondition(request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil)
+            precondition(request.timeoutInterval > 0 && request.timeoutInterval <= 10)
             precondition(request.value(forHTTPHeaderField: "Authorization") == Self.authorization)
+            precondition(request.value(forHTTPHeaderField: "Accept") == "application/json")
             if Self.format == "messages" {
                 precondition(request.value(forHTTPHeaderField: "x-api-key") == "key-compatible")
                 precondition(request.value(forHTTPHeaderField: "anthropic-version") == "2023-06-01")
+            } else {
+                precondition(request.value(forHTTPHeaderField: "x-api-key") == nil)
+                precondition(request.value(forHTTPHeaderField: "anthropic-version") == nil)
             }
             reply(url)
             return
         }
         precondition(request.httpMethod == "POST")
+        if let timeout = Self.writingTimeout {
+            precondition(request.timeoutInterval == timeout)
+        } else {
+            precondition(request.timeoutInterval.isFinite && request.timeoutInterval > 365 * 24 * 3600)
+        }
         precondition(request.value(forHTTPHeaderField: "Authorization") == Self.authorization)
         let body: [String: Any]
         if let data = request.httpBody {
@@ -40,7 +54,14 @@ private final class Stub: URLProtocol {
             defer { stream.close() }
             body = try! JSONSerialization.jsonObject(with: stream) as! [String: Any]
         }
-        precondition(body["model"] as? String == "demo")
+        precondition(body["model"] as? String == (Self.multiAgent ? "gpt-6.3-astra" : "demo"))
+        if !Self.multiAgent { precondition(body["multi_agent"] == nil) }
+        if let effort = Self.effort {
+            precondition(body["reasoning"] as? [String: String] == ["effort":effort])
+        } else {
+            precondition(body["reasoning"] == nil)
+        }
+        precondition(body["reasoning_effort"] == nil)
         let chat = Self.format == "chat"
         if Self.format == "messages" {
             precondition(request.value(forHTTPHeaderField: "x-api-key") == "key-compatible")
@@ -52,6 +73,12 @@ private final class Stub: URLProtocol {
             let messages = body["messages"] as! [[String: String]]
             precondition(messages == [["role": "system", "content": "rewrite"], ["role": "user", "content": "sensitive"]])
             precondition(body["tools"] == nil)
+        } else if Self.multiAgent {
+            let configuration = body["multi_agent"] as! [String:Any]
+            precondition(configuration["enabled"] as? Bool == true && configuration["max_concurrent_subagents"] as? Int == 3)
+            precondition(body["store"] as? Bool == false && body["tool_choice"] == nil)
+            precondition((body["tools"] as? [Any])?.isEmpty == true)
+            precondition(body["input"] as? String == "sensitive")
         } else {
             precondition(body["store"] as? Bool == false && body["tool_choice"] as? String == "none")
             precondition((body["tools"] as? [Any])?.isEmpty == true)
@@ -61,6 +88,12 @@ private final class Stub: URLProtocol {
     }
     private func reply(_ url: URL) {
         if Self.mode == "hang" { return }
+        let failures: [String: URLError.Code] = ["lost": .networkConnectionLost, "offline": .notConnectedToInternet,
+                                                 "timedOut": .timedOut, "tls": .serverCertificateUntrusted]
+        if let code = failures[Self.mode] {
+            client?.urlProtocol(self, didFailWithError: URLError(code, userInfo: [NSLocalizedDescriptionKey:"sensitive"]))
+            return
+        }
         if Self.mode == "redirect" {
             let target = URL(string: "https://elsewhere.invalid/redirect")!
             let response = HTTPURLResponse(url: url, statusCode: 307, httpVersion: nil, headerFields: ["Location":target.absoluteString])!
@@ -68,13 +101,24 @@ private final class Stub: URLProtocol {
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
             return
         }
-        let code = Int(Self.mode) ?? 200
+        let codes = ["invalid_api_key":401, "insufficient_permissions":403, "model_not_found":404,
+                     "insufficient_quota":429, "rate_limit_exceeded":429, "unknown":400]
+        let code = codes[Self.mode] ?? Int(Self.mode) ?? 200
         let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         let payload: String
         switch Self.mode {
         case "models":
             payload = #"{"data":[{"id":"translator-1"},{"id":"lab/demo:v2"},{"id":"translator-1"},{"id":"bad name"},{"id":"bad\n"},{"id":"../invalid"},{"id":"key-compatible"},{"id":"<private>"},{"not":"an id"}]}"#
+        case "official":
+            let echoed = String(Self.authorization!.dropFirst(7))
+            payload = #"{"data":[{"id":"gpt-5-mini"},{"id":"gpt-4.1"},{"id":"gpt-5-mini"},{"id":"\#(echoed)"},{"id":"model-\#(echoed.uppercased())"},{"id":"sk-proj-redacted"},{"id":"nested/sk-other"},{"id":"hf_example"},{"id":"bad\nname"},{"id":"https://host.invalid/"},{"id":"<private>"},{"id":"../invalid"}]}"#
+        case "embedded":
+            payload = #"{"error":{"type":"insufficient_quota","message":"sensitive"}}"#
+        case "invalid_api_key", "insufficient_permissions", "model_not_found", "insufficient_quota", "rate_limit_exceeded":
+            payload = #"{"error":{"code":"\#(Self.mode)","message":"sensitive key-official"}}"#
+        case "unknown":
+            payload = #"{"error":{"code":"sensitive","type":"sensitive","message":"sensitive"}}"#
         case "oversize": payload = #"{"data":[{"id":"demo"}],"extra":""# + String(repeating: "x", count: 300000) + #""}"#
         case "malformed": payload = "sensitive"
         case "truncated": payload = #"{"status":"incomplete","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"sensitive"}]}]}"#
@@ -97,7 +141,8 @@ private final class Stub: URLProtocol {
         precondition(root.hasPrefix("/private/tmp/latex-writer.") && ProcessInfo.processInfo.environment["CODEX_HOME"] == root)
         let fm = FileManager.default
         let started = root + "/started"
-        func awaitResult(_ expected: String?, launch: (@escaping (Result<String, Error>) -> Void) -> Void) {
+        func awaitResult(_ expected: String?, failure: String? = nil, resumable: Bool = false,
+                         launch: (@escaping (Result<String, Error>) -> Void) -> Void) {
             var received = false
             launch { result in
                 precondition(Thread.isMainThread && !received)
@@ -106,7 +151,10 @@ private final class Stub: URLProtocol {
                 case .success(let text): precondition(text == expected, "Unexpected text")
                 case .failure(let error):
                     precondition(expected == nil, error.localizedDescription)
-                    precondition(!error.localizedDescription.contains("sensitive"))
+                    precondition(CodexWriter.canResume(error) == resumable, "Wrong resume policy for \(Stub.mode)")
+                    let message = error.localizedDescription
+                    precondition(!message.contains("sensitive") && !message.contains("key-official"))
+                    if let failure { precondition(message.contains(failure), "Unexpected diagnostic for \(Stub.mode): \(message)") }
                 }
             }
             let limit = Date().addingTimeInterval(4)
@@ -118,8 +166,13 @@ private final class Stub: URLProtocol {
         func mode(_ value: String) throws {
             try value.write(toFile: root + "/mode", atomically: true, encoding: .utf8)
         }
-        func request(_ provider: Provider, _ expected: String?, timeout: TimeInterval = 2,
-                     cancel: Bool = false, input: String = "sensitive", missing: Bool = false, project: Bool = false) {
+        func request(_ provider: Provider, _ expected: String?, timeout: TimeInterval? = nil,
+                     cancel: Bool = false, input: String = "sensitive", missing: Bool = false, project: Bool = false,
+                     failure: String? = nil, resumable: Bool = false, effort: String? = nil,
+                     multiAgent: Bool = false, model: String = "demo") {
+            Stub.writingTimeout = timeout
+            Stub.multiAgent = multiAgent
+            if case .api = provider { Stub.effort = effort } else { Stub.effort = nil }
             let writer = CodexWriter(timeout: timeout, keySource: { route in
                 if missing { return nil }
                 switch route {
@@ -128,9 +181,14 @@ private final class Stub: URLProtocol {
                 case .compatible: return "key-compatible"
                 }
             }, transport: Stub.self)
-            awaitResult(expected) { completion in
-                let send = project ? writer.projectStep : writer.generate
-                send(provider, "demo", "rewrite", input, completion)
+            awaitResult(expected, failure: failure, resumable: resumable) { completion in
+                if project {
+                    writer.projectStep(provider: provider, model: model, instructions: "rewrite", input: input,
+                                       reasoningEffort: effort, multiAgent: multiAgent, completion: completion)
+                } else {
+                    writer.generate(provider: provider, model: model, instructions: "rewrite", input: input,
+                                    reasoningEffort: effort, completion: completion)
+                }
                 if cancel { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { writer.cancel() } }
             }
         }
@@ -141,16 +199,17 @@ private final class Stub: URLProtocol {
         try mode("ok")
         awaitResult("Signed in with ChatGPT", launch: CodexWriter.checkLogin)
         request(.codex, "final answer")
-        request(.codex, "final answer", project: true)
+        request(.codex, "final answer", project: true, effort: "high")
         let cwd = try String(contentsOfFile: started, encoding: .utf8).trimmingCharacters(in: .newlines)
         precondition(!cwd.isEmpty && !fm.fileExists(atPath: cwd))
         for value in ["incomplete", "failure", "early"] {
             try mode(value)
-            request(.codex, nil, input: String(repeating: "sensitive", count: value == "early" ? 80000 : 1))
+            request(.codex, nil, input: String(repeating: "sensitive", count: value == "early" ? 80000 : 1),
+                    failure: "complete reply", resumable: true)
         }
         try mode("hang")
-        request(.codex, nil, timeout: 0.35, input: String(repeating: "sensitive", count: 80000))
-        request(.codex, nil, cancel: true)
+        request(.codex, nil, timeout: 0.35, input: String(repeating: "sensitive", count: 80000), resumable: true)
+        request(.codex, nil, cancel: true, failure: "cancelled")
         precondition(Stub.requests == 0)
         let examples = [
             ("https://api.example.invalid", "chat", "https://api.example.invalid/v1/chat/completions"),
@@ -172,28 +231,55 @@ private final class Stub: URLProtocol {
         Stub.expected = URL(string: "https://api.openai.com/v1/responses")
         Stub.authorization = "Bearer key-official"
         request(.api, nil, missing: true)
+        request(.api, nil, failure: "reasoning effort", effort: "sensitive")
+        request(.api, nil, project: true, failure: "requires GPT", multiAgent: true)
+        request(.codex, nil, project: true, failure: "requires GPT", multiAgent: true, model: "gpt-6.3-astra")
+        request(.compatible(Stub.expected, "responses"), nil, project: true, failure: "requires GPT",
+                multiAgent: true, model: "gpt-6.3-astra")
         request(.compatible(URL(string: "https://api.deepseek.com/chat/completions")!, "chat"), nil, missing: true)
         precondition(Stub.requests == 0)
+        // An ordinary answer without explicit root attribution must never
+        // be interpreted as an edit when delegation is enabled.
+        request(.api, nil, project: true, failure: "single final answer", effort: "max",
+                multiAgent: true, model: "gpt-6.3-astra")
         request(.api, "api answer")
         request(.api, "api answer", project: true)
+        for level in ["none", "minimal", "low", "medium", "high", "xhigh", "max"] {
+            request(.api, "api answer", effort: level)
+            request(.api, "api answer", project: true, effort: level)
+        }
         for mode in ["401", "429", "500", "malformed", "truncated", "redirect"] {
             Stub.mode = mode
             request(.api, nil)
         }
+        for (mode, diagnostic) in [("invalid_api_key", "rejected this key"), ("insufficient_permissions", "Access denied"),
+                                   ("model_not_found", "model ID"), ("insufficient_quota", "quota"), ("embedded", "quota"),
+                                   ("rate_limit_exceeded", "rate limit"), ("unknown", "request failed")] {
+            Stub.mode = mode
+            request(.api, nil, failure: diagnostic, resumable: mode == "rate_limit_exceeded")
+        }
+        let beforeFailures = Stub.requests
+        for mode in ["lost", "offline", "timedOut", "408", "502", "503", "504"] {
+            Stub.mode = mode
+            request(.api, nil, project: true, resumable: true)
+        }
+        precondition(Stub.requests == beforeFailures + 7, "Unexpected automatic retry")
+        Stub.mode = "tls"
+        request(.api, nil)
         precondition(Stub.redirects == 1)
         Stub.mode = "hang"
-        request(.api, nil, timeout: 0.25)
-        request(.api, nil, cancel: true)
+        request(.api, nil, timeout: 0.25, failure: "timed out", resumable: true)
+        request(.api, nil, cancel: true, project: true, failure: "cancelled")
         Stub.mode = "ok"
         Stub.authorization = "Bearer key-compatible"
         request(.compatible(Stub.expected, "responses"), "api answer")
-        request(.compatible(Stub.expected, "responses"), "api answer", project: true)
+        request(.compatible(Stub.expected, "responses"), "api answer", project: true, effort: "high")
         Stub.expected = try CodexWriter.endpoint("https://api.example.invalid/v1", format: "chat")
         Stub.format = "chat"
         let customEndpoint = Stub.expected
         Stub.expected = URL(string: "https://api.deepseek.com/chat/completions")!
         request(.compatible(Stub.expected, "chat"), "chat answer")
-        request(.compatible(Stub.expected, "chat"), "chat answer", project: true)
+        request(.compatible(Stub.expected, "chat"), "chat answer", project: true, effort: "max")
         Stub.expected = customEndpoint
         request(.compatible(Stub.expected, "chat"), "chat answer")
         Stub.authorization = nil
@@ -205,7 +291,7 @@ private final class Stub: URLProtocol {
         Stub.expected = try CodexWriter.endpoint("https://api.example.invalid/v1", format: "messages")
         precondition(Stub.expected.absoluteString == "https://api.example.invalid/v1/messages")
         request(.compatible(Stub.expected, "messages"), "messages answer")
-        request(.compatible(Stub.expected, "messages"), "messages answer", project: true)
+        request(.compatible(Stub.expected, "messages"), "messages answer", project: true, effort: "low")
         let count = Stub.requests
         func models(_ address: String, _ format: String, mode: String, expected: [String]? = nil) {
             let saved = URL(string: address)!
@@ -247,6 +333,39 @@ private final class Stub: URLProtocol {
             models(gateway + "/chat/completions", "chat", mode: mode)
         }
         precondition(Stub.redirects == 2 && Stub.requests == count + 8)
+        Stub.format = "responses"
+        Stub.expected = URL(string: "https://api.openai.com/v1/models")
+        precondition(CodexWriter.modelsURL(for: .api) == Stub.expected && CodexWriter.modelsURL(for: .codex) == nil)
+        func official(_ mode: String, key: String? = nil, saved: String? = "key-official",
+                      provider: Provider = .api, failure: String? = nil) {
+            Stub.mode = mode
+            Stub.authorization = (key ?? saved).map { "Bearer " + $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let writer = CodexWriter(keySource: { route in
+                guard key == nil, case .api = route else { fatalError("Unexpected credential lookup") }
+                return saved
+            }, transport: Stub.self)
+            awaitResult(failure == nil ? "gpt-5-mini,gpt-4.1" : nil, failure: failure) { completion in
+                writer.listModels(for: provider, openAIKey: key) { result in
+                    completion(result.map { $0.joined(separator: ",") })
+                }
+            }
+        }
+        let before = Stub.requests
+        official("official", saved: nil, failure: "Enter an OpenAI API key")
+        for key in ["", "  \n", "bad key", "bad\nkey"] {
+            official("official", key: key, failure: "valid API key")
+        }
+        official("official", key: "pending", provider: .compatible(URL(string: gateway + "/responses")!, "responses"), failure: "HTTPS")
+        official("official", key: "pending", provider: .codex, failure: "HTTPS")
+        precondition(Stub.requests == before)
+        official("official")
+        official("official", key: "  pending-key\n")
+        official("invalid_api_key", key: "pending-key", failure: "rejected this key")
+        official("403", failure: "Model list access denied")
+        official("redirect", key: "pending-key", failure: "request failed")
+        precondition(Stub.redirects == 3 && Stub.requests == before + 5)
+        print("OpenAI-only reasoning, long-lived writing, explicit cancellation and manual resume signals passed.")
+        print("Official model discovery, unsaved-key isolation and sanitized API diagnostics passed with URLProtocol.")
         print("Click-only model listing, scoped credentials, metadata bounds and host isolation passed with URLProtocol.")
         print("Codex sign-in, isolated CLI, endpoint validation, request formats, redirect protection, cancellation and timeout passed with stubs.")
     }

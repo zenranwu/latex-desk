@@ -9,6 +9,8 @@
   &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.4">更新说明与校验值</a>
 </p>
 
+> **0.6.5 源码更新**　项目聊天可以切换模型和推理强度、用语音输入、暂停和继续任务，也可为 Astra 开启多智能体。上方的 0.6.4 安装包不含这些更新。体验新版请参阅[从源码构建](#从源码构建)。
+
 ![Cavity optics 示例。正文和补充材料各有一个标签，左侧是 LaTeX 源码，右侧是编译后的公式和透射曲线。](docs/images/writing.png)
 
 ## 打开第一篇稿件
@@ -60,6 +62,25 @@
   <img src="docs/images/selection-review.png" width="540" alt="在同一对话里核对选区的删改并决定是否应用">
 </p>
 
+### 在输入框里选模型、听写和继续任务
+
+<p align="center">
+  <img src="docs/images/chat-models.png" width="47%" alt="项目聊天中的模型、强度、麦克风和已开启的 Multi-agent 开关">
+  <img src="docs/images/chat-continue.png" width="47%" alt="连接中断后，阅读进度仍在，右下角显示 Continue">
+</p>
+
+- **模型与强度**　使用 OpenAI API 时，点输入框下方的模型名获取列表。切换模型会为当前标签新建对话，输入草稿保留。点 **Default** 可按模型选择推理强度，其他标签不受影响。
+- **语音输入**　在 **… → Dictation language** 选择普通话或英语。点麦克风开始本机听写，再点一次把文字插入草稿。核对后发送。首次使用需允许麦克风和语音识别权限。
+- **暂停与继续**　助手会复用已读片段，应用不再因等待 150 秒而结束写作。等待时可手动暂停。断网或服务超时后，点 **Continue** 只重试中断的那一步，可能产生额外用量。已完成的写入和编译不会重放。进度只保存在当前打开的标签中，关闭标签或退出应用后清除。
+
+### 用多智能体核对正文和补充材料
+
+选择 **OpenAI API → gpt-6.3-astra → Project**，点击 **Multi-agent**（窄窗口显示双人图标）。开关默认关闭，绿色代表开启。试着输入下面的要求。
+
+> 请分别核对正文和补充材料的变量名与单位，合并成一张表，列出文件名、原文和建议，先不要改稿。
+
+**Max** 控制推理强度。**Multi-agent** 单独启用 [OpenAI Responses 多智能体测试接口](https://developers.openai.com/api/docs/guides/responses-multi-agent)，由主助手按需分工，最多同时运行 3 个子助手。应用只处理主助手的最终答复。保留 **Review** 可在写入前审阅所有修改。选区润色保持单助手。能否使用取决于 API 项目权限，开启后可能增加费用。
+
 ### 同时改摘要和结论
 
 打开示例 **Revision practice**，不选文字，在右侧 **Project** 对话里输入这句话。
@@ -78,7 +99,8 @@
 | 方式 | 准备工作 |
 | --- | --- |
 | **Codex**（默认） | 在本机安装 Codex 并[使用 ChatGPT 登录](https://developers.openai.com/codex/auth)。使用这一路径无需填写 API 密钥。 |
-| **OpenAI API / DeepSeek** | 填写相应服务的密钥和模型名。应用直接请求所选 API。 |
+| **OpenAI API** | 输入密钥，点 **Models… → Choose…** 选择支持 Responses 的模型并保存。已有密钥时，打开该页会自动加载模型列表。查询不发送稿件。 |
+| **DeepSeek** | 填写该服务的密钥和模型名。应用直接请求所选 API。 |
 | **Custom API** | 填写受信任的端点、协议、模型名和服务要求的密钥。支持 Chat Completions、Responses 和 Anthropic Messages。服务支持模型列表时可点 **Models…**。 |
 
 - API 模式无需安装 Codex 或启用 MCP。密钥保存在 macOS 钥匙串。一次项目任务可能发起多次请求，费用与用量取决于所选服务。

@@ -61,6 +61,7 @@ import Cocoa
             wait("preview") { done }
         }
         js("document.querySelector('nav a[href=\"#chat\"]').click(); !document.getElementById('chat').hidden")
+        js("['chat-models','chat-continue'].every(name => document.querySelector('#chat img[src$=\"'+name+'.png\"]')?.naturalWidth > 0) && document.getElementById('chat').innerText.includes('Multi-agent')")
         js("document.querySelector('#chat figure button').click(); !document.getElementById('zoom').hidden")
         js("document.getElementById('zoom').click(); document.getElementById('zoom').hidden")
         js("document.getElementById('prev').click(); !document.getElementById('start').hidden")

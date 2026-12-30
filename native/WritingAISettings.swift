@@ -110,7 +110,7 @@ private struct AIOptions {
     init() {
         let stored = WritingAISettings.preferences.dictionary(forKey: Self.key) ?? [:]
         service = Service(rawValue: stored["provider"] as? String ?? "codex")
-        openAIModel = stored["openAIModel"] as? String ?? "gpt-5-mini"
+        openAIModel = stored["openAIModel"] as? String ?? ""
         customModel = stored["customModel"] as? String ?? ""
         deepSeekModel = stored["deepSeekModel"] as? String ?? "deepseek-flash"
         address = stored["address"] as? String ?? ""
@@ -152,6 +152,9 @@ private struct AIOptions {
     func settings() throws -> WritingAISettings {
         guard let service else { throw Failure("Choose a writing service in AI Writing settings.") }
         let (provider, host) = try connection()
+        if service == .openAI && model.lowercased().hasPrefix("sk-") {
+            throw Failure("Enter your key in the API key field and choose a model ID.")
+        }
         if service != .codex && (model.isEmpty || model.utf8.count > 256 || model.rangeOfCharacter(from: .controlCharacters) != nil) {
             throw Failure("Enter a model name of up to 256 bytes on one line.")
         }
@@ -188,6 +191,9 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
     private let models = NSButton()
     private let choices = NSPopUpButton(frame: .zero, pullsDown: true)
     private var lookup: CodexWriter?
+    private var listedIDs = [String]()
+    private var listingFailed = false
+    private var confirmUnlisted = false
     private let secret = NSSecureTextField()
     private let remove = NSButton()
     private let save = NSButton()
@@ -290,13 +296,16 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
             place(format, 112, 221, 220, 28)
         }
         let y = height - 174
-        place(modelLabel, 24, y + 4, 87, 21)
-        place(model, 115, y, custom ? 316 : 427, 25)
-        place(models, 436, y - 3, 111, 31)
-        place(choices, 436, y - 3, 111, 31)
-        place(keyLabel, 24, y + 44, 87, 21)
-        place(secret, 115, y + 40, 316, 25)
-        place(remove, 436, y + 37, 111, 31)
+        let openAI = options.service == .openAI
+        let modelY = openAI ? y + 40 : y
+        let keyY = openAI ? y : y + 40
+        place(modelLabel, 24, modelY + 4, 87, 21)
+        place(model, 115, modelY, custom || openAI ? 316 : 427, 25)
+        place(models, 436, modelY - 3, 111, 31)
+        place(choices, 436, modelY - 3, 111, 31)
+        place(keyLabel, 24, keyY + 4, 87, 21)
+        place(secret, 115, keyY, 316, 25)
+        place(remove, 436, keyY - 3, 111, 31)
         place(status, 114, y + 72, 429, 35)
         place(line, 24, height - 64, 518, 1)
         place(cancel, 346, height - 48, 99, 31)
@@ -309,13 +318,18 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
         options.service = services.indices.contains(tabs.selectedSegment) ? services[tabs.selectedSegment] : nil
         model.stringValue = options.model
         switch options.service {
-        case .openAI: model.placeholderString = "gpt-5-mini"
+        case .openAI: model.placeholderString = "Choose a model or enter its full ID"
         case .deepSeek: model.placeholderString = "deepseek-flash"
         default: model.placeholderString = "Model ID from your provider"
         }
-        notice.stringValue = options.service == .codex
-            ? "Use your existing ChatGPT sign-in with Codex. No API key is needed. Writing requests use your Codex plan and its usage limits."
-            : "Your text and instructions go only to the selected service. API charges may apply. LaTeX Desk never switches providers automatically."
+        switch options.service {
+        case .codex:
+            notice.stringValue = "Use your existing ChatGPT sign-in with Codex. No API key is needed. Writing requests use your Codex plan and its usage limits."
+        case .openAI:
+            notice.stringValue = "Models load from OpenAI with your saved key. No manuscript is sent. Writing uses separate API billing and requires a Responses model."
+        default:
+            notice.stringValue = "Your text and instructions go only to the selected service. API charges may apply. LaTeX Desk never switches providers automatically."
+        }
         arrange()
         refreshConnection()
     }
@@ -329,14 +343,20 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
         if field === address { refreshConnection(delayed: true) }
-        else if field === model || field === secret {
-            if field === model { updateModel() }
+        else if field === model {
+            updateModel()
+            if options.service == .openAI {
+                if !listedIDs.isEmpty { showModelStatus() }
+            } else { resetModels() }
+        } else if field === secret {
             resetModels()
+            if options.service == .openAI { showKeyHint() }
         }
     }
 
     private func updateModel() {
         let name = model.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if options.model != name { confirmUnlisted = false }
         if options.service == .openAI { options.openAIModel = name }
         if options.service == .deepSeek { options.deepSeekModel = name }
         if options.service == .custom { options.customModel = name }
@@ -348,9 +368,13 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
         status.textColor = error ? .systemRed : .secondaryLabelColor
     }
 
-    private var savedConnection: CodexWriter.Provider? {
+    private var modelSource: CodexWriter.Provider? {
+        guard !saving, !deleting else { return nil }
+        if options.service == .openAI {
+            return hasKey || !secret.stringValue.isEmpty ? .api : nil
+        }
         let saved = AIOptions()
-        guard options.service == .custom, !saving, !deleting, secret.stringValue.isEmpty,
+        guard options.service == .custom, secret.stringValue.isEmpty,
               !saved.address.isEmpty, saved.address == binding,
               saved.address == address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
               saved.format == options.format, saved.customModel == options.customModel,
@@ -361,41 +385,93 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
     private func resetModels() {
         lookup?.cancel()
         lookup = nil
+        listedIDs = []
+        listingFailed = false
+        confirmUnlisted = false
         choices.removeAllItems()
         choices.isHidden = true
-        models.isHidden = options.service != .custom
+        models.isHidden = options.service != .custom && options.service != .openAI
         models.title = "Models…"
-        models.isEnabled = savedConnection != nil
+        models.isEnabled = modelSource != nil
+        if options.service == .openAI {
+            models.toolTip = "List models using the entered or saved OpenAI key. No text generation or manuscript access."
+            return
+        }
         models.toolTip = models.isEnabled
             ? "List models from this saved API. No manuscript text is sent."
             : "Save an HTTPS /v1 connection first. You can always enter a model name manually."
     }
 
     @objc private func checkModels() {
-        guard lookup == nil, let provider = savedConnection else { resetModels(); return }
+        guard lookup == nil, let provider = modelSource else { return }
+        // Only an explicit Models or Save click can use a draft credential.
+        // On entry to the OpenAI tab the field is always empty.
+        let draft = options.service == .openAI && !secret.stringValue.isEmpty ? secret.stringValue : nil
         let writer = CodexWriter()
         lookup = writer
         models.isEnabled = false
         models.title = "Checking…"
-        message("Checking the saved API for available models…")
-        writer.listModels(for: provider) { [weak self] result in
+        message("Loading models… No manuscript text is sent.")
+        writer.listModels(for: provider, openAIKey: draft) { [weak self] result in
             guard let self, self.lookup === writer else { return }
             self.lookup = nil
             self.resetModels()
-            guard self.savedConnection != nil else { return }
+            guard self.modelSource != nil else { return }
             guard case .success(let names) = result, !names.isEmpty else {
-                self.message("Model list unavailable. Keep the current model or enter a name manually.")
+                if self.options.service == .openAI, case .failure(let error) = result {
+                    // A restricted key can still write. Do not let a rejected
+                    // replacement overwrite a working key on a second Save.
+                    self.listingFailed = !CodexWriter.rejectedKey(error)
+                    self.message(error.localizedDescription, error: true)
+                } else {
+                    self.message("Model list unavailable. Keep the current model or enter a name manually.")
+                }
                 return
             }
+            self.listedIDs = names
             self.choices.addItem(withTitle: "Choose…")
-            for name in names {
+            for name in self.menuOrder(names) {
                 let item = NSMenuItem(title: name, action: #selector(self.pickModel(_:)), keyEquivalent: "")
                 item.target = self
                 self.choices.menu?.addItem(item)
             }
             self.models.isHidden = true
             self.choices.isHidden = false
-            self.message("Choose a model or enter its name. Click Save to apply your changes.")
+            self.showModelStatus()
+        }
+    }
+
+    // Present likely completions of an incomplete ID first. Never switch a
+    // writing model or its billing rate based on a prefix match.
+    private func menuOrder(_ names: [String]) -> [String] {
+        guard options.service == .openAI else { return names }
+        return WritingModelOptions.menuOrder(names, current: options.model)
+    }
+
+    private func showKeyHint() {
+        if !secret.stringValue.isEmpty {
+            message("Click Models… to list models with this key. Save keeps it in Keychain.")
+        } else if hasKey {
+            message("Leave the key blank to keep it. Click Models… to reload the list.")
+        } else {
+            message("Enter your API key, then click Models… to choose a model.")
+        }
+    }
+
+    private func showModelStatus() {
+        guard options.service == .openAI else {
+            message("Choose a model or enter its name. Click Save to apply your changes.")
+            return
+        }
+        for item in choices.itemArray.dropFirst() {
+            item.state = item.title == options.model ? .on : .off
+        }
+        if options.model.isEmpty {
+            message("Choose a model that supports Responses, then click Save.")
+        } else if !listedIDs.contains(options.model) {
+            message("This ID isn’t in the account list. Click Choose… to see the full model IDs.", error: true)
+        } else {
+            message("Model ID found. Click Save to use this model. Writing access and billing haven’t been tested.")
         }
     }
 
@@ -403,6 +479,7 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
         guard !saving, item.menu === choices.menu else { return }
         model.stringValue = item.title
         updateModel()
+        showModelStatus()
     }
 
     private func refreshConnection(delayed: Bool = false) {
@@ -443,6 +520,9 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
                         self.hasKey = found
                         self.updateCredential()
                         self.save.isEnabled = true
+                        if found && self.options.service == .openAI && self.secret.stringValue.isEmpty {
+                            self.checkModels()
+                        }
                     }
                 }
             }
@@ -462,6 +542,7 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
         secret.placeholderString = deleting ? "Pending deletion" : (hasKey ? "Saved in Keychain" :
             (options.service == .custom ? "Optional" : "Required"))
         if deleting { message("Save to delete this key from Keychain.") }
+        else if options.service == .openAI { showKeyHint() }
         else if hasKey { message("Leave blank to keep the saved key or enter a replacement.") }
         else { message("Keys are stored in macOS Keychain for this endpoint only.") }
     }
@@ -486,6 +567,20 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
     @objc private func commit() {
         guard !saving, save.isEnabled else { return }
         updateModel()
+        if options.service == .openAI && !deleting && modelSource == nil {
+            message("Enter an OpenAI API key.", error: true)
+            makeFirstResponder(secret)
+            return
+        }
+        if options.service == .openAI && !deleting && modelSource != nil {
+            if lookup != nil { message("Loading models… You can choose one when the list is ready."); return }
+            if listedIDs.isEmpty && !listingFailed { checkModels(); return }
+            if !listedIDs.isEmpty && !options.model.isEmpty && !listedIDs.contains(options.model) && !confirmUnlisted {
+                confirmUnlisted = true
+                message("Model ID not listed. Choose an exact ID, or click Save again to keep this one.", error: true)
+                return
+            }
+        }
         do {
             let settings = try options.settings()
             if options.service == .codex { finish(); return }
@@ -494,8 +589,8 @@ private final class AISettingsPanel: NSPanel, NSTextFieldDelegate {
                 return
             }
             let key = secret.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if options.service != .custom && !hasKey && key.isEmpty {
-                message(options.service == .deepSeek ? "Enter a DeepSeek API key." : "Enter an OpenAI API key.", error: true)
+            if options.service == .deepSeek && !hasKey && key.isEmpty {
+                message("Enter a DeepSeek API key.", error: true)
                 makeFirstResponder(secret)
                 return
             }

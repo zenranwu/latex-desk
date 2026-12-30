@@ -153,3 +153,12 @@ bash tests/codex-writer.sh
 - 运行 `bash tests/library-window.sh` 验证 Dock 激活不切换页面，Home 和编辑窗口的标签顺序、选中项及名称一致，关闭后台或最后一个标签时保存编辑并尊重取消。用 `DESK_TAB_PREVIEW=1` 可在 `build/` 留下测试窗口顶部的截图。
 - 在同一项目打开两份主稿，单独改名、统一改名和恢复默认。自定义标题即使与文件夹同名也不追加文件名。移动后重新打开，核对标题、共享状态与稳定编号。目录范围、失效记录和写入失败由 `node tests/library-storage.cjs` 覆盖。
 - 运行 `bash tests/project-dates.sh` 验证从分钟到天的时间边界、完整时间提示，以及刷新后选中行和滚动位置不变。
+
+## 0.6.5 模型、听写与断点继续
+
+- `bash tests/codex-writer.sh` 和 `bash tests/ai-settings.sh` 验证模型列表、密钥隔离、推理强度、取消、错误脱敏和中断信号。测试只使用模拟 CLI、模拟凭据和 URLProtocol。
+- `bash tests/chat-turn.sh` 核对部分重叠、缓存、长行、上下文裁剪和版本变更。`bash tests/manuscript-workspace.sh` 验证修改范围、冲突和撤销。
+- `bash tests/chat-project.sh --resume` 和 `bash tests/chat-project.sh --responses --resume` 在读完文件及编译后分别模拟断线，核对续接时请求一致，源码变化时拒绝重发，已完成的修改和编译不会重复。需要本机 TeX 环境。
+- `bash tests/chat-project.sh --responses --resume --multi-agent` 检查多助手请求与续接，混入子助手和主助手的中间消息，验证应用只采用主助手的最终操作。关闭开关后应恢复普通请求。
+- `bash tests/dictation.sh` 和 `bash tests/writing-chat.sh` 使用模拟听写，检查语言、拒绝权限、草稿、宽窄布局和 Multi-agent 开关状态。不会访问真实麦克风。后者生成两张聊天示例图，位于 `build/chat-models.png` 和 `build/chat-continue.png`。
+- 构建后运行 `bash tests/guide.sh "LaTeX Desk.app/Contents/Resources"`，确认手册内两张图可离线加载、缩放。

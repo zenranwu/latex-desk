@@ -11,6 +11,25 @@ final class ManuscriptWorkspace {
         let revision: String
         var ranges = IndexSet()
     }
+    // Read snapshots are an optimization only. They never authorize writes.
+    // Publication, undo and resume all go through fresh, checked file reads.
+    private final class Snapshot {
+        let text: String
+        let stamp: FileStamp
+        let revision: String
+        let lineCount: Int
+        init(_ text: String, _ stamp: FileStamp, _ revision: String) {
+            self.text = text
+            self.stamp = stamp
+            self.revision = revision
+            lineCount = text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
+        }
+    }
+    private let snapshots = NSCache<NSString, Snapshot>()
+    private var expected = [String: String]()
+    #if DESK_WORKSPACE_PROBE
+    private(set) var snapshotLoads = 0
+    #endif
     private struct Change {
         let path: String
         let before: String
@@ -18,6 +37,7 @@ final class ManuscriptWorkspace {
         var reversed: Change { Change(path: path, before: after, after: before) }
     }
     private var reads = [String: Access]()
+    private var pendingReads = [String: Access]()
     private var changes = [String: Change]()
     var changedFiles: [String] { changes.keys.sorted() }
     var canRestore: Bool { !changes.isEmpty }
@@ -25,6 +45,8 @@ final class ManuscriptWorkspace {
     init(paper: Manuscript) {
         owner = paper
         tree = SourceTree(root: paper.info.project)
+        snapshots.totalCostLimit = 24 * 1024 * 1024
+        snapshots.countLimit = 128
     }
 
     private func manuscript() throws -> Manuscript {
@@ -39,28 +61,63 @@ final class ManuscriptWorkspace {
         return try tree.paths(first: [paper.info.master, paper.current])
     }
 
-    private func checked(_ path: String, paper: Manuscript) throws -> String {
-        let result = try tree.source(path)
+    private func checkEditors(_ path: String, _ result: String, paper: Manuscript) throws {
         let target = tree.root + "/" + path
         for open in paper.app.documents.values where !open.closed && open.info.project + "/" + open.current == target {
             guard !open.ui.editor.hasMarkedText(), !open.dirty, open.saved.utf8.elementsEqual(result.utf8) else {
                 throw DeskError("Save or reload the open copy of this source before continuing.")
             }
         }
-        return result
+    }
+
+    private func checked(_ path: String, paper: Manuscript) throws -> String {
+        let (text, _) = try tree.source(path)
+        try checkEditors(path, text, paper: paper)
+        return text
+    }
+
+    private func snapshot(_ path: String) throws -> Snapshot {
+        let paper = try manuscript()
+        if let cached = snapshots.object(forKey: path as NSString), try tree.stamp(path) == cached.stamp {
+            try checkEditors(path, cached.text, paper: paper)
+            return cached
+        }
+        let (text, stamp) = try tree.source(path)
+        try checkEditors(path, text, paper: paper)
+        let page = Snapshot(text, stamp, revision(text))
+        snapshots.setObject(page, forKey: path as NSString, cost: text.utf8.count)
+        #if DESK_WORKSPACE_PROBE
+        snapshotLoads += 1
+        #endif
+        return page
+    }
+
+    func releaseSnapshots() { snapshots.removeAllObjects() }
+
+    func validateResume() throws {
+        let paper = try manuscript()
+        try ready(paper)
+        for (path, token) in expected {
+            let text = try checked(path, paper: paper)
+            guard revision(text) == token, changes[path]?.after.utf8.elementsEqual(text.utf8) != false else {
+                throw DeskError("A source changed while this task was paused. Start a new request to use the latest text.")
+            }
+        }
     }
 
     private func revision(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    func read(_ path: String, startLine: Int = 1, maxLines: Int = 160, startColumn: Int = 1) throws -> Payload {
-        let text = try checked(path, paper: manuscript())
+    func read(_ path: String, startLine: Int = 1, maxLines: Int = 160, startColumn: Int = 1,
+              deferAccess: Bool = false) throws -> Payload {
+        let page = try snapshot(path)
+        let text = page.text
         guard startLine > 0, maxLines > 0, startColumn > 0 else {
             throw DeskError("Line numbers, columns and line counts start at 1.")
         }
         let ns = text as NSString
-        let lineCount = text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
+        let lineCount = page.lineCount
         guard startLine <= lineCount else { throw DeskError("Start line is past the end of this file.") }
         // Locate LF boundaries without allocating an array for every line.
         var start = 0
@@ -99,18 +156,44 @@ final class ManuscriptWorkspace {
             last = number
         }
         let span = NSRange(location: start, length: end - start)
-        let token = revision(text)
-        var record = reads[path] ?? Access(revision: token)
+        let token = page.revision
+        expected[path] = token
+        var record = (deferAccess ? pendingReads[path] : reads[path]) ?? Access(revision: token)
         if record.revision != token { record = Access(revision: token) }
         record.ranges.insert(integersIn: start..<end)
-        reads[path] = record
+        if deferAccess { pendingReads[path] = record } else { reads[path] = record }
         var result: Payload = ["path": path, "text": ns.substring(with: span), "revision": token,
-                               "startLine": startLine, "endLine": last, "lineCount": lineCount]
+                               "startLine": startLine, "startColumn": startColumn,
+                               "offset": start, "endLine": last, "lineCount": lineCount]
         if let nextColumn {
             result["nextLine"] = last
             result["nextColumn"] = nextColumn
         } else if last < lineCount { result["nextLine"] = last + 1 }
         return result
+    }
+
+    // A failed batch or a page evicted before its first request must not
+    // authorize an edit. Promote only the exact ranges included in the input.
+    func grantVisibleReads(_ excerpts: [Payload]) {
+        defer { pendingReads.removeAll() }
+        for page in excerpts {
+            guard let path = page["path"] as? String, let pending = pendingReads[path],
+                  let token = page["revision"] as? String, token == pending.revision,
+                  let offset = page["offset"] as? Int, let text = page["text"] as? String else { continue }
+            let range = offset..<(offset + text.utf16.count)
+            guard pending.ranges.contains(integersIn: range) else { continue }
+            var access = reads[path] ?? Access(revision: token)
+            if access.revision != token { access = Access(revision: token) }
+            access.ranges.insert(integersIn: range)
+            reads[path] = access
+        }
+    }
+
+    func previouslyRead(_ page: Payload) -> Bool {
+        guard let path = page["path"] as? String, let previous = reads[path],
+              previous.revision == page["revision"] as? String, let offset = page["offset"] as? Int,
+              let text = page["text"] as? String else { return false }
+        return previous.ranges.contains(integersIn: offset..<(offset + text.utf16.count))
     }
 
     func search(_ query: String, path: String? = nil) throws -> [Payload] {
@@ -137,6 +220,7 @@ final class ManuscriptWorkspace {
                 let lo = max(full.location, match.location - 100)
                 let hi = min(NSMaxRange(full), NSMaxRange(match) + 140)
                 let snippet = source.substring(with: NSRange(location: lo, length: hi - lo))
+                if expected[name] == nil { expected[name] = revision(text) }
                 hits.append(["path": name, "line": line, "text": snippet])
                 if hits.count == 24 { return hits }
                 start = NSMaxRange(full)
@@ -231,6 +315,9 @@ final class ManuscriptWorkspace {
             changes[change.path] = original.utf8.elementsEqual(change.after.utf8) ? nil
                 : Change(path: change.path, before: original, after: change.after)
             reads[change.path] = nil
+            pendingReads[change.path] = nil
+            expected[change.path] = revision(change.after)
+            snapshots.removeObject(forKey: change.path as NSString)
         }
         return batch.map(\.path)
     }
@@ -242,6 +329,9 @@ final class ManuscriptWorkspace {
         try commit(batch, restoring: true)
         changes.removeAll()
         reads.removeAll()
+        pendingReads.removeAll()
+        expected.removeAll()
+        releaseSnapshots()
         return batch.map(\.path)
     }
 
@@ -430,12 +520,22 @@ private struct SourceTree {
         return (try directory(Array(parts.dropLast())), leaf)
     }
 
-    func source(_ path: String) throws -> String {
+    func stamp(_ path: String) throws -> FileStamp {
         let (fd, name) = try parent(path)
         defer { Darwin.close(fd) }
-        let (bytes, _) = try Self.load(fd, name, exactPath: root + "/" + path)
+        var info = stat()
+        guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+              info.st_flags & UInt32(UF_HIDDEN) == 0 else { throw Self.denied }
+        return FileStamp(info)
+    }
+
+    func source(_ path: String) throws -> (String, FileStamp) {
+        let (fd, name) = try parent(path)
+        defer { Darwin.close(fd) }
+        let (bytes, info) = try Self.load(fd, name, exactPath: root + "/" + path)
         guard let text = String(data: bytes, encoding: .utf8), Self.acceptable(text) else { throw Self.denied }
-        return text
+        return (text, FileStamp(info))
     }
 
     static func load(_ dir: Int32, _ name: String, exactPath: String? = nil) throws -> (Data, stat) {
@@ -505,6 +605,21 @@ private struct SourceTree {
         }
         var bytes = 0
         return Array(paths.prefix(512).prefix { bytes += $0.utf8.count + 3; return bytes <= 32 * 1024 })
+    }
+}
+
+private struct FileStamp: Equatable {
+    let id: FileID
+    let size: off_t
+    let modified, changed, modifiedNanos, changedNanos: Int
+
+    init(_ info: stat) {
+        id = FileID(info)
+        size = info.st_size
+        modified = info.st_mtimespec.tv_sec
+        modifiedNanos = info.st_mtimespec.tv_nsec
+        changed = info.st_ctimespec.tv_sec
+        changedNanos = info.st_ctimespec.tv_nsec
     }
 }
 

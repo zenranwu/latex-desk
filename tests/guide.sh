@@ -13,5 +13,5 @@ export DESK_PROBE_RESOURCES="$root/resources"
 source_dir=docs
 if [[ $# -gt 0 ]]; then source_dir="$1"; fi
 cp "$source_dir/USER_GUIDE.html" "$root/resources/"
-for image in library project-chat quick-edit selection-review history icon; do cp "$source_dir/images/$image.png" "$root/resources/images/"; done
+for image in library project-chat quick-edit selection-review history icon chat-models chat-continue; do cp "$source_dir/images/$image.png" "$root/resources/images/"; done
 "$root/GuideProbe" "$root"
