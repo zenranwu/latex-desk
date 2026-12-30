@@ -36,6 +36,32 @@ struct ProjectRootMove {
     private let placeholder: Directory?
     private let oldParent, newParent, staging: String
 
+    // The same identity checks, exclusive rename and rollback also work for
+    // a library subtree. A rename must never adopt an existing empty directory.
+    init(renaming folder: URL, to rawName: String, in tree: LibraryFolderTree) throws {
+        guard folder.isFileURL, folder.path.hasPrefix(tree.root.path + "/") else { throw Self.unsafe }
+        let parts = Array(folder.pathComponents.dropFirst(tree.root.pathComponents.count))
+        for i in parts.indices {
+            guard try tree.organizationFolders(Array(parts.prefix(i))).contains(parts[i]) else { throw Self.changed }
+        }
+        oldPath = try Self.physical(tree.checked(parts).path)
+        let parent = Array(parts.dropLast())
+        let name = try tree.folderName(rawName)
+        guard !name.lowercased().hasSuffix(".app") else { throw Self.unsafe }
+        newPath = tree.url(parent + [name]).path
+        oldParent = tree.url(parent).path
+        newParent = oldParent
+        placeholder = nil
+        staging = ""
+        source = try Directory(oldPath)
+        sourceParent = try Directory(oldParent)
+        targetParent = sourceParent
+        guard source.device == sourceParent.device, source.device == (try Directory(tree.root.path)).device else {
+            throw Self.volume
+        }
+        try preflight()
+    }
+
     init(source: URL, selection: URL) throws {
         guard source.isFileURL, selection.isFileURL else { throw Self.unsafe }
         oldPath = try Self.physical(source.path)
@@ -135,7 +161,7 @@ struct ProjectRootMove {
     private static func vacant(_ path: String) throws {
         var st = stat()
         guard lstat(path, &st) != 0, errno == ENOENT else {
-            throw Failure("This location is already occupied or unavailable. Choose a different empty folder.\n\n" + path)
+            throw Failure("This location is already occupied or unavailable. Choose another name or location.\n\n" + path)
         }
     }
 

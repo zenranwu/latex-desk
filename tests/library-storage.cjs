@@ -37,7 +37,7 @@ const move = (before, after) => {
 
 async function test() {
   const base = path.join(temp, 'Research Library');
-  const group = path.join(base, 'Research');
+  const group = path.join(base, '2026', 'Research');
   const paper = path.join(group, 'Article A');
   const file = dir => path.join(dir, 'main.tex');
   const external = put(path.join(base + ' outside', 'main.tex'));
@@ -202,9 +202,48 @@ async function test() {
   assert.equal(row(rows, file(trashed)).group, 'Drafts');
   assert.throws(() => run('rename-group', 'Drafts', '', base), /no longer/);
 
+  // Renaming a nested collection moves live papers, but only updates the
+  // restore destinations of papers in the library's separate Trash.
+  const renamed = path.join(path.dirname(group), '研究');
+  const newB = path.join(renamed, path.relative(group, b));
+  const newPaper = path.join(renamed, path.relative(group, paper));
+  const externalBefore = row(saved(), external);
+  const trashBefore = saved().filter(item => item.trashOrigin === paper);
+  const bId = row(rows, b).stableId;
+  run('rename-recent', b, 'Second article', 'one', base);
+  core.atomic(manifest(b), {root:b, project:path.dirname(b), session:session(b), stableId:bId});
+  put(grant(b), b);
+  put(path.join(group, 'Article B', 'chapter.tex'), 'Unindexed text');
+  move(group, renamed);
+  const conflictBeforeRename = put(path.join(session(newB), 'history', 'independent'), 'keep');
+  const beforeRenameMetadata = fs.readFileSync(recents);
+  assert.throws(() => run('relocate-library', group, renamed, '1'), /separate/);
+  assert.deepEqual(fs.readFileSync(recents), beforeRenameMetadata);
+  assert.equal(core.read(conflictBeforeRename), 'keep');
+  fs.rmSync(session(newB), {recursive:true});
+  const unlisted = path.join(renamed, 'Article B', 'chapter.tex');
+  put(grant(unlisted), unlisted);
+  assert.throws(() => run('relocate-library', group, renamed, '1'), /separate/);
+  assert.deepEqual(fs.readFileSync(recents), beforeRenameMetadata);
+  assert.equal(core.read(grant(unlisted)), unlisted);
+  fs.rmSync(session(unlisted), {recursive:true});
+  rows = run('relocate-library', group, renamed, '1');
+  assert.equal(row(rows, newB).name, 'Second article');
+  assert.equal(row(rows, newB).stableId, bId);
+  assert.deepEqual(row(rows, newB).previousRoots, [b]);
+  assert.equal(core.read(grant(newB)), newB);
+  assert.equal(row(rows, newB).group, 'Revised');
+  assert.ok(!row(rows, b) && !fs.existsSync(session(b)));
+  assert.equal(trashBefore.length, 3);
+  for (const item of trashBefore) {
+    assert.equal(row(rows, item.root).trashOrigin, newPaper);
+    assert.deepEqual(row(saved(), item.root), {...item, trashOrigin:newPaper});
+  }
+  assert.equal(core.read(grant(file(trashed))), file(trashed));
+  assert.deepEqual(row(saved(), external), externalBefore);
+
   const destination = path.join(temp, '搬移后的库');
   const newTrash = path.join(destination, path.relative(base, trashed));
-  const externalBefore = row(saved(), external);
   move(base, destination);
   // Roll back all records, including Trash, on a target-history conflict.
   const conflict = put(path.join(session(file(newTrash)), 'history', 'independent'), 'keep');
@@ -217,11 +256,11 @@ async function test() {
   assert.deepEqual(row(saved(), external), externalBefore);
   rows = index(destination);
   assert.equal(rows.length, 6);
-  const origin = path.join(destination, path.relative(base, paper));
+  const origin = path.join(destination, path.relative(base, newPaper));
   assert.equal(row(rows, file(newTrash)).trashOrigin, origin);
   assert.equal(row(rows, file(newTrash)).stableId, originalId);
   assert.equal(core.read(grant(file(newTrash))), file(newTrash));
-  assert.equal(row(rows, path.join(destination, path.relative(base, b))).inLibrary, true);
+  assert.equal(row(rows, path.join(destination, path.relative(base, newB))).inLibrary, true);
   assert.equal(row(rows, external).inLibrary, false);
   assert.equal(run('trust-status', file(newTrash)), false);
 
@@ -260,6 +299,6 @@ async function test() {
   rows = index(movedEmpty);
   assert.equal(row(rows, legacy[0]).name, 'Paper title');
   assert.equal(row(rows, legacy[1]).hasDisplayName, false);
-  console.log('Physical library, scoped display names, recents, Trash, whole-library relocation, history, permissions and restore passed.');
+  console.log('Physical library, scoped display names, recents, nested rename, Trash, whole-library relocation, history, permissions and restore passed.');
 }
 test().finally(() => fs.rmSync(temp, {recursive:true, force:true}));

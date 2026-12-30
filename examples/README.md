@@ -1,6 +1,6 @@
 # 试用 LaTeX Desk
 
-在首页点 **Import ZIP**，选择 [LaTeX-Desk-Examples-0.6.4.zip](https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/LaTeX-Desk-Examples-0.6.4.zip)。不用解压。导入后，库里会多出三个项目文件夹。示例使用虚构的作者、数据和稿件。
+在首页点 **Import ZIP**，选择 [LaTeX-Desk-Examples-0.6.8.zip](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip)。不用解压。导入后，库里会多出三个项目文件夹。示例使用虚构的作者、数据和稿件。
 
 ## 1. Hello LaTeX Desk · 试一次双向定位
 

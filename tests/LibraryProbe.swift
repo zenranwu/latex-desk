@@ -70,6 +70,9 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
         let finalTarget = nextLibrary + "/2026/Papers"
         let finalMain = nextLibrary + "/2026/Papers/Transport/main.tex"
         let finalSupplement = nextLibrary + "/2026/Papers/Transport/supplement.tex"
+        let renamedTarget = nextLibrary + "/2026/Manuscripts"
+        let renamedTransport = renamedTarget + "/Transport/main.tex"
+        let renamedNotes = renamedTarget + "/Transport/supplement.tex"
         let restoredOptics = nextLibrary + "/Optics/main.tex"
         let external = root + "/External/main.tex"
         let fm = FileManager.default
@@ -86,6 +89,7 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
         desk.createMenu()
         desk.createWindow()
         let browser = desk.window as! ProjectBrowser
+        check(browser.section == .all && browser.folder == nil && browser.group == nil, "Start in flat All projects")
 
         if fm.fileExists(atPath: desk.resources + "/AppIcon.icns") {
             let mark = views(browser.contentView!).first { $0.identifier?.rawValue == "libraryBrand" } as? NSImageView
@@ -108,7 +112,7 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
             guard let content = NSApp.modalWindow?.contentView else { return }
             let labels = views(content).compactMap { ($0 as? NSTextField)?.stringValue }
             check(
-                [main, supplement, movedMain, finalMain, external, optics, restoredOptics].contains(requested)
+                [main, supplement, movedMain, finalMain, renamedTransport, external, optics, restoredOptics].contains(requested)
                     && labels.contains("Trust this project?") && labels.contains { $0.hasPrefix(requested + "\n") },
                 "Unexpected modal \(labels)")
             NSApp.stopModal(withCode: .alertFirstButtonReturn)
@@ -126,7 +130,8 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
                     browser.indices.count == expected.count && Set(roots()) == Set(expected)
             }
             check(browser.empty.isHidden == (!expected.isEmpty || !folders.isEmpty), label + " empty state")
-            check(browser.upButton.isHidden == (browser.folder == nil), label + " parent navigation")
+            let topLevel = browser.folder == nil || browser.folder?.path == desk.libraryRoot.path
+            check(browser.upButton.isHidden == topLevel, label + " parent navigation")
             for row in browser.folderRows.indices {
                 check(desk.recentIndex(row) == -1 && desk.projectDragItem(forRow: row) == nil,
                       label + " folder cannot target a manuscript")
@@ -158,7 +163,8 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
             browser.section = section
             browser.revealRoot = nil
             browser.group = tag
-            browser.folder = folder.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            let browseRoot = section == .all && tag == nil && query.isEmpty
+            browser.folder = folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? (browseRoot ? desk.libraryRoot : nil)
             browser.search.stringValue = query
             desk.reloadProjects()
         }
@@ -225,11 +231,15 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
         desk.importArchives([URL(fileURLWithPath: root + "/Overleaf.zip")], into: desk.libraryRoot)
         let imported = [main, supplement, optics]
         expect("batch import", imported, folders: rootFolders)
+        check(browser.folder?.path == library && side("Library root").active && !side("All projects").active,
+              "Import selects its physical destination even at the library root")
         check(desk.documents.isEmpty, "Import should not open papers")
         check(browser.sidebar.enclosingScrollView?.hasVerticalScroller == false, "Hide sidebar scroll indicator")
         check(side("Papers").projectDropURL?.path == target && side("Favorites").projectDropURL == nil &&
-              side("All projects").projectDropURL?.path == library,
+              side("Library root").projectDropURL?.path == library && side("All projects").projectDropURL == nil,
               "Only navigable directories accept project drops")
+        check(side("Library root").menu?.item(withTitle: "Rename Folder…") == nil,
+              "The library root has no organization folder rename action")
         desk.table.selectRowIndexes([0], byExtendingSelection: false)
         check(desk.selectedProject(nil) == nil, "Selecting a folder must not target the first manuscript")
         enter(library + "/2026")
@@ -244,7 +254,9 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
         expect("up from papers", [], folders: [target])
         desk.goUpInLibrary()
         expect("back at root", imported, folders: rootFolders)
-        check(browser.folder == nil && desk.documents.isEmpty, "Directory navigation leaves the editor closed")
+        check(browser.folder?.path == library && desk.documents.isEmpty, "Directory navigation leaves the editor closed")
+        desk.goUpInLibrary()
+        check(browser.folder?.path == library, "Up cannot escape the library")
         browser.titleSort.performClick(nil)
         expect("ascending titles", imported, folders: rootFolders)
         check(roots().first == optics && browser.ascending, "Sort titles ascending after the folders")
@@ -428,15 +440,19 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
               activeMain.info.name == mainView.title && activeSupplement.info.name == supplementView.title,
               "Independent titles on Home, native tabs and open manuscripts")
         print("Single-title, batch rename, reset and live identity updates passed.")
-        if env["DESK_LIBRARY_PREVIEW"] == "1" {
-            filter()
+        func captureLibrary(_ name: String) throws {
+            guard env["DESK_LIBRARY_PREVIEW"] == "1" else { return }
             browser.makeFirstResponder(nil)
             let content = browser.contentView!
             content.layoutSubtreeIfNeeded()
             browser.displayIfNeeded()
             let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
             content.cacheDisplay(in: content.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "build/library-folders.png"))
+            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "build/" + name + ".png"))
+        }
+        if env["DESK_LIBRARY_PREVIEW"] == "1" {
+            filter()
+            try captureLibrary("library-folders")
             filter(query: main)
         }
         func choosePaper(_ index: Int) {
@@ -518,7 +534,18 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
         check(desk.projectForDrop(token, into: desk.libraryRoot) == nil, "Reject stale drag after relocation")
         let note = DeskApp.locationNote(indexed(movedMain)!)
         check(note.contains(main) && note.contains(movedMain) && note.contains(stable!), "AI note")
-        filter()
+        side("All projects").performClick(nil)
+        expect("flat All projects includes nested manuscripts", [optics, movedMain, movedSupplement])
+        check(browser.folder == nil && side("All projects").active && !side("Library root").active &&
+              browser.titleLabel.stringValue == "All projects", "Flat and folder views have distinct selection")
+        try captureLibrary("library-all")
+        let toRoot = LibraryDrag(desk.table, dragToken(movedMain), at: point)
+        let rootButton = side("Library root")
+        check(side("All projects").draggingEntered(toRoot).isEmpty && rootButton.draggingEntered(toRoot) == .move,
+              "Nested projects can move to the physical root, not to the flat view")
+        rootButton.draggingExited(toRoot)
+        browser.dragProject = nil
+        rootButton.performClick(nil)
         expect("project no longer at root", [optics], folders: rootFolders)
         enter(library + "/2026")
         expect("parent directory hides deep projects", [], folders: [target])
@@ -627,6 +654,8 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
         check(outsideWindow.dirty && !fm.fileExists(atPath: added), "Nothing moves before confirmation")
         confirm("Add to Library")
         expect("external moved into library", [restoredOptics, added], folders: nextFolders)
+        check(browser.folder?.path == nextLibrary && browser.revealRoot == added,
+              "Reveal at the library root selects the physical parent")
         let saved = try String(contentsOfFile: added, encoding: .utf8)
         check(saved == edited && desk.documents[external] == nil && !fm.fileExists(atPath: root + "/External"),
               "Save and close the open external manuscript, and move the whole folder")
@@ -713,6 +742,40 @@ private final class LibraryDrag: NSObject, NSDraggingInfo {
         try capture(single.ui.window!, "workspace-last-editor")
         single.ui.window?.performClose(nil)
         wait("Last close returns to library") { desk.documents.isEmpty && browser.isVisible && browser.openPapers.isHidden }
+        let supplementID = indexed(finalSupplement)?["stableId"] as? String
+        guard let command = side("Papers").menu?.item(withTitle: "Rename Folder…"), let action = command.action,
+              (command.representedObject as? URL)?.path == finalTarget else {
+            check(false, "Missing sidebar rename action for the selected organization folder")
+            return
+        }
+        check(app.sendAction(action, to: command.target, from: command), "Sidebar rename action")
+        wait("organization folder rename") { browser.attachedSheet != nil }
+        let prompt = browser.attachedSheet!
+        let field = views(prompt.contentView!).compactMap { $0 as? NSTextField }.first { $0.isEditable }
+        check(field?.stringValue == "Papers", "Rename starts from the folder name")
+        prompt.makeFirstResponder(nil)
+        field?.stringValue = "Manuscripts"
+        confirm("rename organization folder")
+        wait("folder and nested project paths updated") {
+            !desk.busy && browser.folder?.path == renamedTarget && indexed(renamedTransport) != nil &&
+                indexed(renamedNotes) != nil && indexed(finalMain) == nil && indexed(finalSupplement) == nil
+        }
+        expect("renamed organization folder", [renamedTransport, renamedNotes], folders: [renamedTarget + "/Archive"])
+        check(!fm.fileExists(atPath: finalTarget) && fm.fileExists(atPath: renamedTarget + "/Transport/new.tex") &&
+              side("Manuscripts").active && side("Manuscripts").projectDropURL?.path == renamedTarget,
+              "Rename moves the complete folder and selects its new location")
+        check(indexed(renamedTransport)?["stableId"] as? String == stable && supplementID != nil &&
+              indexed(renamedNotes)?["stableId"] as? String == supplementID &&
+              indexed(renamedTransport)?["name"] as? String == "Transport study" &&
+              indexed(renamedNotes)?["name"] as? String == "Supplementary notes" &&
+              indexed(renamedNotes)?["favorite"] as? Bool == true && indexed(renamedNotes)?["group"] as? String == "Experiments",
+              "Folder rename keeps manuscript identities, display names, favorites and tags")
+        let renamedPaper = open(renamedTransport)
+        check(renamedPaper.ui.mcpEnabled && renamedPaper.info.previousRoots?.last == finalMain,
+              "MCP grant and previous location follow the renamed folder")
+        renamedPaper.ui.window?.performClose(nil)
+        wait("close renamed paper") { desk.documents.isEmpty && browser.isVisible }
+        print("Sidebar folder rename, descendant paths, titles and MCP continuity passed.")
         browser.orderOut(nil)
         _ = desk.applicationShouldHandleReopen(app, hasVisibleWindows: false)
         check(browser.isVisible && desk.documents.isEmpty, "Dock opens library only when all documents are closed")

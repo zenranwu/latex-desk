@@ -209,7 +209,7 @@ extension DeskApp {
                 self.call(["add-folders-to-library"] + results.map(\.path)) { result in
                     self.finish()
                     self.resetLibraryFilters()
-                    if folder.path != self.libraryRoot.path { (self.window as? ProjectBrowser)?.folder = folder }
+                    (self.window as? ProjectBrowser)?.folder = folder
                     self.refreshRecents()
                     if result != nil {
                         self.status.stringValue =

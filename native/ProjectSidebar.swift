@@ -49,7 +49,7 @@ final class LibraryButton: NSButton, NSDraggingSource {
     private var tracking: NSTrackingArea?
     private static let reorderType = NSPasteboard.PasteboardType("local.latexdesk.sidebar-order")
     private weak var desk: DeskApp?
-    private var order: SidebarOrder?
+    fileprivate var order: SidebarOrder?
     private(set) var projectDropURL: URL?
     private enum Drop { case project, before, after }
     private var drop: Drop? { didSet { if oldValue != drop { needsDisplay = true } } }
@@ -202,6 +202,26 @@ final class LibraryButton: NSButton, NSDraggingSource {
 extension DeskApp {
     func orderedLibraryFolders(_ children: [String], in parts: [String]) -> [String] {
         SidebarOrder(root: libraryRoot.path, parts: parts).ordered(children)
+    }
+
+    func renameSidebarFolder(_ old: [String], to name: String) {
+        guard let browser = window as? ProjectBrowser, let previous = old.last else { return }
+        let base = libraryRoot.path, parent = Array(old.dropLast())
+        let defaults = UserDefaults.standard
+        let key = SidebarOrder(root: base, parts: parent).key
+        if let siblings = defaults.stringArray(forKey: key) {
+            defaults.set(siblings.filter { $0 != name }.map { $0 == previous ? name : $0 }, forKey: key)
+        }
+        // Child orders are keyed by relative path. Carry every displayed branch
+        // with the folder, even if it is below the visible scroll position.
+        let branches = browser.sidebar.arrangedSubviews.compactMap { ($0 as? LibraryButton)?.order?.parts }
+        for parts in Set(branches) where parts.starts(with: old) {
+            let next = parent + [name] + parts.dropFirst(old.count)
+            let from = SidebarOrder(root: base, parts: parts).key
+            let to = SidebarOrder(root: base, parts: next).key
+            defaults.set(defaults.stringArray(forKey: from), forKey: to)
+            defaults.removeObject(forKey: from)
+        }
     }
 
     func iconButton(_ button: NSButton, _ symbol: String, _ hint: String, _ selector: Selector) {
@@ -362,9 +382,7 @@ extension DeskApp {
             stack.setCustomSpacing(gap, after: v)
         }
         let all = b.section == .all && b.folder == nil && b.group == nil
-        let root = sideButton("All projects", "doc.on.doc", count: rows.count, active: all) { [weak self] in self?.navigate() }
-        root.enableDragging(in: self, projectTarget: libraryRoot)
-        add(root)
+        add(sideButton("All projects", "doc.on.doc", count: rows.count, active: all) { [weak self] in self?.navigate() })
         add(sideButton("Favorites", "star", count: rows.filter { $0["favorite"] as? Bool == true }.count,
                        active: b.section == .favorites) { [weak self] in self?.navigate(.favorites) }, gap: 11)
         b.trash.active = b.section == .trash
@@ -386,6 +404,13 @@ extension DeskApp {
         }
         add(separator(), gap: 10)
         header("Folders", action: #selector(newLibraryFolder))
+        let base = libraryRoot
+        let root = sideButton("Library root", "folder", active: b.folder?.path == base.path) { [weak self] in
+            self?.navigate(folder: base)
+        }
+        root.enableDragging(in: self, projectTarget: base)
+        root.toolTip = "Browse top-level folders and projects"
+        add(root)
         if b.indexReady, b.libraryIssue == nil, let tree = try? libraryTree() {
             func branch(_ parts: [String]) {
                 guard parts.count < 13, let children = try? tree.organizationFolders(parts) else { return }
@@ -395,20 +420,18 @@ extension DeskApp {
                     let button = sideButton(name, "folder", count: tree.count(path), active: b.folder?.path == url.path) {
                         [weak self] in self?.navigate(folder: url)
                     }
-                    button.level = parts.count
+                    button.level = parts.count + 1
                     button.toolTip = path.joined(separator: " / ")
                     button.shade = Ink.accent
                     button.enableDragging(in: self, order: order, projectTarget: url)
+                    let menu = NSMenu()
+                    addFolderActions(to: menu, for: url)
+                    button.menu = menu
                     add(button)
                     branch(path)
                 }
             }
             branch([])
-        }
-        if stack.arrangedSubviews.count == 4 {
-            let new = sideButton("New folder", "folder.badge.plus") { [weak self] in self?.newLibraryFolder() }
-            new.shade = Ink.secondary
-            add(new)
         }
         let groups = Dictionary(grouping: rows) { ($0["group"] as? String) ?? "" }
         let tags = groups.keys.filter { !$0.isEmpty }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }

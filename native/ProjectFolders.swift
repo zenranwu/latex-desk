@@ -102,7 +102,7 @@ struct LibraryFolderTree {
             return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         }
     }
-    func create(_ raw: String, in parts: [String]) throws -> String {
+    func folderName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Self.reserved.contains(name) else {
             throw FolderError("Choose a name other than a build or output directory.")
@@ -110,6 +110,10 @@ struct LibraryFolderTree {
         guard Self.valid(name), !name.contains(":"), name.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw FolderError("Use a visible folder name without / or :.")
         }
+        return name
+    }
+    func create(_ raw: String, in parts: [String]) throws -> String {
+        let name = try folderName(raw)
         return try access(parts) { fd in
             guard mkdirat(fd, name, 0o755) == 0 else {
                 if errno == EEXIST { throw FolderError("“\(name)” already exists. Choose another name.") }

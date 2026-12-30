@@ -20,6 +20,8 @@ final class ProjectBrowser: NSWindow {
     var paperRoots = [String]()
     let search = NSSearchField()
     var section = LibrarySection.all
+    // nil means a flat collection. The folder browser uses an explicit URL,
+    // even for the top level of the library.
     var folder: URL?
     var group: String?
     var sortByTitle = false
@@ -68,7 +70,7 @@ final class ProjectBrowser: NSWindow {
             return true
         }
         if flags.intersection([.command, .shift, .option, .control]) == .command,
-           event.keyCode == 126, folder != nil, firstResponder is NSTableView {
+           event.keyCode == 126, !upButton.isHidden, firstResponder is NSTableView {
             upButton.performClick(nil)
             return true
         }

@@ -321,19 +321,19 @@ extension DeskApp {
         if let root = b.revealRoot,
            let project = available.first(where: { $0["root"] as? String == root })?["project"] as? String {
             let parent = URL(fileURLWithPath: project, isDirectory: true).deletingLastPathComponent()
-            b.folder = parent.path.hasPrefix(base.path + "/") ? parent : nil
+            b.folder = parent.path.hasPrefix(base.path + "/") ? parent : base
         }
         if let group = b.group, !available.contains(where: { $0["group"] as? String ?? "" == group }) { b.group = nil }
         if refreshNav { refreshSidebar(b, rows: available) }
         let search = b.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let trash = b.section == .trash
         let query = search.split(whereSeparator: \.isWhitespace)
-        // Search and collections span subfolders. The ordinary browser lists
-        // one level at a time and keeps the folder rows ahead of sorted papers.
+        // Only the explicit folder browser inserts directories. All projects,
+        // searches and collections span every level without grouping papers.
         b.folderRows = []
         b.folderCounts = [:]
         let directory = b.folder ?? base
-        if b.indexReady, b.libraryIssue == nil, b.section == .all, b.group == nil, query.isEmpty,
+        if b.folder != nil, b.indexReady, b.libraryIssue == nil, b.section == .all, b.group == nil, query.isEmpty,
            let tree = try? libraryTree() {
             let parts = Array(directory.pathComponents.dropFirst(base.pathComponents.count))
             if let names = try? tree.organizationFolders(parts) {
@@ -372,11 +372,12 @@ extension DeskApp {
         b.dateSort.title = "Last modified" + (b.sortByTitle ? "" : arrow)
         var title = trash ? "Trash" : b.section == .favorites ? "Favorites" : "All projects"
         if let folder = b.folder {
-            title = folder.pathComponents.dropFirst(libraryRoot.pathComponents.count).joined(separator: "  /  ")
+            title = folder.path == base.path ? "Library root" :
+                folder.pathComponents.dropFirst(base.pathComponents.count).joined(separator: "  /  ")
         }
         if let tag = b.group { title = tag.isEmpty ? "Untagged" : tag }
         b.titleLabel.stringValue = title
-        b.upButton.isHidden = b.folder == nil
+        b.upButton.isHidden = b.folder == nil || b.folder?.path == base.path
         b.search.placeholderString = "Search in " + (title == "All projects" ? "all projects" : title) + "…"
         b.tagActions.isHidden = b.group?.isEmpty != false
         b.importButton.isHidden = trash
@@ -409,9 +410,9 @@ extension DeskApp {
     }
 
     @objc func goUpInLibrary() {
-        guard let folder = (window as? ProjectBrowser)?.folder else { return }
+        guard let folder = (window as? ProjectBrowser)?.folder, folder.path.hasPrefix(libraryRoot.path + "/") else { return }
         let parent = folder.deletingLastPathComponent()
-        navigate(folder: parent.path.hasPrefix(libraryRoot.path + "/") ? parent : nil)
+        navigate(folder: parent)
     }
 
     func recentIndex(_ row: Int) -> Int {
@@ -466,6 +467,10 @@ extension DeskApp {
         }
         guard menu === table.menu else { return }
         menu.removeAllItems()
+        if let browser = window as? ProjectBrowser, browser.folderRows.indices.contains(table.clickedRow) {
+            addFolderActions(to: menu, for: browser.folderRows[table.clickedRow])
+            return
+        }
         let index = recentIndex(table.clickedRow)
         guard recents.indices.contains(index), let root = recents[index]["root"] as? String else { return }
         fillProjectMenu(menu, root: root)

@@ -34,7 +34,7 @@ extension DeskApp {
         window.makeKeyAndOrderFront(nil)
         let alert = NSAlert()
         alert.messageText = "New folder"
-        alert.informativeText = "Create a folder in “\(parent == libraryRoot ? "All projects" : parent.lastPathComponent)”."
+        alert.informativeText = "Create a folder in “\(parent == libraryRoot ? "Library root" : parent.lastPathComponent)”."
         let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 26))
         input.placeholderString = "Folder name"
         alert.accessoryView = input
@@ -51,6 +51,63 @@ extension DeskApp {
             } catch { self.failure(error.localizedDescription) }
         }
     }
+    func addFolderActions(to menu: NSMenu, for folder: URL) {
+        let rename = menu.addItem(withTitle: "Rename Folder…", action: #selector(renameLibraryFolder(_:)), keyEquivalent: "")
+        rename.target = self
+        rename.representedObject = folder
+    }
+
+    @objc func renameLibraryFolder(_ sender: NSMenuItem) {
+        guard !busy, let browser = window as? ProjectBrowser, browser.attachedSheet == nil,
+              let folder = sender.representedObject as? URL, folder.path.hasPrefix(libraryRoot.path + "/"),
+              let tree = try? libraryTree() else { return }
+        let path = parts(folder)
+        guard let original = path.last, (try? tree.checked(path))?.path == folder.path,
+              let identity = try? folder.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        else { failure("This folder is no longer available. Refresh the library and try again."); return }
+        let alert = NSAlert()
+        alert.messageText = "Rename Folder"
+        alert.informativeText = "Rename “" + path.joined(separator: " / ") +
+            "” on disk, including the path to every project inside. Affected tabs will be saved and closed. " +
+            "Existing MCP permissions will follow the projects."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 335, height: 26))
+        field.stringValue = original
+        field.setAccessibilityLabel("New folder name")
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: browser) { reply in
+            guard reply == .alertFirstButtonReturn, !self.busy, self.libraryRoot.path == tree.root.path else { return }
+            do {
+                let current = try self.libraryTree()
+                let name = try current.folderName(field.stringValue)
+                guard original != name else { return }
+                let url = try current.checked(path)
+                let latest = try url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+                guard identity.isEqual(latest) else { self.failure("The folder changed. Select it again."); return }
+                let plan = try ProjectRootMove(renaming: url, to: name, in: current)
+                self.withClosedProjects(under: plan.oldPath) {
+                    do { try plan.move() }
+                    catch { self.finishMoving(); self.failure(error.localizedDescription); return }
+                    self.call(["relocate-library", plan.oldPath, plan.newPath, "1"]) { result in
+                        guard result != nil else {
+                            do { try plan.rollback() }
+                            catch { self.failure("Check both locations before continuing.\n\n" + plan.oldPath +
+                                "\n" + plan.newPath + "\n\n" + error.localizedDescription) }
+                            self.finishMoving()
+                            return
+                        }
+                        self.renameSidebarFolder(path, to: name)
+                        self.finishMoving()
+                        browser.folder = URL(fileURLWithPath: plan.newPath, isDirectory: true)
+                        self.status.stringValue = "Folder renamed."
+                    }
+                }
+            } catch { self.failure(error.localizedDescription) }
+        }
+    }
+
     static func locationNote(_ item: Payload) -> String {
         let previous = (item["previousRoots"] as? [String] ?? []).last
         let projectID = item["stableId"] as? String ?? ""

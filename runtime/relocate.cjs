@@ -39,11 +39,16 @@ module.exports = function relocate(store, state, root, before, after, carry, ope
   const destination = file => path.join(after, path.relative(before, file));
   const sessions = path.join(home, 'projects');
   const roots = new Map();
+  const conflict = () => Error('The destination already has separate project data. Choose another location.');
+  // A collection can include new, unindexed files. They must not inherit
+  // metadata or an MCP grant left behind by a former occupant of the path.
   for (const item of items) {
+    if (whole && within(after, item.root)) throw conflict();
     if (within(before, item.root)) roots.set(item.root, item);
     else if (!whole && within(before, item.project)) throw Error('The project contains a main file outside the moved folder.');
   }
   for (const key of [...Object.keys(names), ...Object.keys(identities)]) {
+    if (whole && within(after, key)) throw conflict();
     if (within(before, key) && !roots.has(key)) roots.set(key, {});
   }
 
@@ -58,6 +63,7 @@ module.exports = function relocate(store, state, root, before, after, carry, ope
       let manifest;
       try { manifest = json && JSON.parse(json); } catch { /* Checked below for affected projects. */ }
       const key = manifest?.root || readFile(path.join(dir, 'mcp-access'));
+      if (whole && within(after, key) && hash(key) === entry.name) throw conflict();
       if (within(before, key) && hash(key) === entry.name && !roots.has(key)) roots.set(key, manifest || {});
     }
   }
@@ -68,8 +74,7 @@ module.exports = function relocate(store, state, root, before, after, carry, ope
     if (!normalized(old) || old === before) throw Error('Invalid main file in project data.');
     const next = destination(old), id = hash(next);
     const from = path.join(sessions, hash(old)), to = path.join(sessions, id);
-    if (stat(to) || occupied.has(next) || Object.hasOwn(identities, next) ||
-        Object.hasOwn(names, next)) throw Error('The destination already has separate project data. Choose another location.');
+    if (stat(to) || occupied.has(next) || Object.hasOwn(identities, next) || Object.hasOwn(names, next)) throw conflict();
     const exists = stat(next);
     if ((!exists && old === root) || (exists && (!exists.isFile() || fs.realpathSync(next) !== next)))
       throw Error('A main file is missing or points outside the moved project.');
@@ -99,12 +104,24 @@ module.exports = function relocate(store, state, root, before, after, carry, ope
       item.trashOrigin = destination(item.trashOrigin);
   }
 
-  // snapshot() materializes IDs for legacy entries. Leave every external
-  // record exactly as it was on disk while relocating an entire library.
+  // snapshot() materializes IDs for legacy entries. Preserve unrelated
+  // records exactly as they were on disk.
   let published = items;
   if (whole) {
     const original = JSON.parse(readFile(projectsFile) || '[]');
-    published = original.map((item, i) => within(before, item.root) ? items[i] : item);
+    published = original.map((item, i) => {
+      if (within(before, item.root)) return items[i];
+      // A renamed collection can contain the restore destination of a
+      // project parked in the library's .Trash, outside the moved subtree.
+      // Only the destination moves. Its session and permissions stay put.
+      if (!normalized(item.trashOrigin) || !within(before, item.trashOrigin) || !normalized(item.root)) return item;
+      const bin = item.root.indexOf(path.sep + '.Trash' + path.sep);
+      if (bin < 1) return item;
+      const library = item.root.slice(0, bin);
+      if (!within(library, before) || !within(library, after)) return item;
+      items[i].trashOrigin = destination(item.trashOrigin);
+      return {...item, trashOrigin: items[i].trashOrigin};
+    });
   }
   const transaction = fs.mkdtempSync(path.join(home, '.relocation-'));
   const undo = [];
