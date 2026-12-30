@@ -18,7 +18,7 @@
     <symbol id="page" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16M5 9h4m-4 3h3"/></symbol>
     <symbol id="folder" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7zm0 2h20"/></symbol>
     <symbol id="history" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 2 8M12 7v6l4 2"/></symbol>
-    <symbol id="ai" viewBox="0 0 24 24"><path d="M10 5c-.7 5.5-2.3 7-8 8 5.7 1 7.3 2.5 8 8 .9-5.5 2.3-7 8-8-5.7-1-7-2.5-8-8Zm8-3v6m-3-3h6m-2 12v5m-2.5-2.5h5"/></symbol>
+    <symbol id="icon-ai" viewBox="0 0 24 24"><path d="M10 5c-.7 5.5-2.3 7-8 8 5.7 1 7.3 2.5 8 8 .9-5.5 2.3-7 8-8-5.7-1-7-2.5-8-8Zm8-3v6m-3-3h6m-2 12v5m-2.5-2.5h5"/></symbol>
     <symbol id="zoom" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
     <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
   </svg>
@@ -64,7 +64,7 @@
         <div class="switch" role="group" aria-label="LaTeX Desk">
           <button data-view="writing" aria-pressed="true"><svg><use href="#page"/></svg><span data-en="Editor">写作与排版</span></button>
           <button data-view="library" aria-pressed="false"><svg><use href="#folder"/></svg><span data-en="Library">项目库</span></button>
-          <button data-view="writing-split" aria-pressed="false"><svg><use href="#ai"/></svg><span data-en="AI review">AI 助手</span></button>
+          <button data-view="writing-split" aria-pressed="false"><svg><use href="#icon-ai"/></svg><span data-en="AI review">AI 助手</span></button>
           <button data-view="history" aria-pressed="false"><svg><use href="#history"/></svg><span data-en="History">版本历史</span></button>
         </div>
         <figure>
@@ -133,7 +133,7 @@
             <a class="jump" href="USER_GUIDE.html#mcp" data-guide="mcp"><span data-en="Connect a trusted MCP client">查看 MCP 连接步骤</span><svg><use href="#arrow"/></svg></a>
           </div>
           <figure class="mcp-example">
-            <figcaption><svg><use href="#ai"/></svg><span data-en="Example request in Codex">外部 Codex 对话示例</span></figcaption>
+            <figcaption><svg><use href="#icon-ai"/></svg><span data-en="Example request in Codex">外部 Codex 对话示例</span></figcaption>
             <blockquote data-en="In the abstract, change “peak value” to “peak height”. Recompile and check the wording on page one of the PDF.">把摘要里的 “peak value” 改成 “peak height”，重新编译，检查 PDF 第一页的用词。</blockquote>
             <ol>
               <li><code>list_documents</code><span data-en="Identify the shared manuscript">确认已共享的目标稿件</span></li>

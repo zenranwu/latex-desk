@@ -21,6 +21,8 @@ jobs:
             node --check "$file"
           done
           for file in build.sh package-dmg.sh native/swiftc.sh runtime/latex-desk-mcp tests/*.sh; do bash -n "$file"; done
+      - name: Check website and guide anchors
+        run: python3 tests/site-anchors.py
       - name: Check history comparison direction
         run: |
           node tests/history-direction.cjs
