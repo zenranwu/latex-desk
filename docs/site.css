@@ -23,7 +23,7 @@ svg {flex:none;width:1.2em;height:1.2em;stroke:currentColor;fill:none;stroke-wid
 .symbols,.menu {display:none}
 .wrap {width:min(1120px,90%);margin-inline:auto}
 header {position:sticky;top:0;z-index:5;background:#fffffff0;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-bottom:1px solid #142f5014}
-.bar,.brand,nav,.utilities,.languages,.actions,.requirements,.switch,.switch button,.jump,.actions a,figcaption,.file,.source,.slider,.find,.viewmode,footer,#topics a {display:flex;align-items:center}
+.bar,.brand,nav,.utilities,.languages,.actions,.requirements,.switch,.switch button,.jump,.actions a,figcaption,.file,.source,.slider,.find,.viewmode,.footer-links,#topics a {display:flex;align-items:center}
 .bar {height:68px;justify-content:space-between}
 .brand {gap:9px;font-size:20px;font-weight:700;color:var(--ink);letter-spacing:-.04em;white-space:nowrap}
 .brand img {width:41px}
@@ -92,9 +92,18 @@ h2 {font-size:clamp(30px,3vw,42px);line-height:1.17;letter-spacing:-.045em;text-
 .viewmode {width:fit-content;background:#e4ebf4;margin:0 auto 15px}
 .viewmode button {padding:2px 18px;font-size:14px}
 .crop img {aspect-ratio:2.6;object-fit:cover;object-position:top}
-.reverse {margin-top:94px;grid-template-columns:minmax(0,1.33fr) minmax(0,1fr)}
+.feature-row + .feature-row {margin-top:94px}
+.reverse {grid-template-columns:minmax(0,1.33fr) minmax(0,1fr)}
 .reverse .copy {order:2}
 .revision {max-width:485px;justify-self:center}
+.copy .jump + .jump {margin-top:10px}
+.mcp-example {background:white;border:1px solid var(--hair);border-radius:16px;box-shadow:var(--shadow);padding:24px 28px}
+.mcp-example figcaption {margin:0;justify-content:start;gap:9px;color:var(--ink);font-weight:600}
+.mcp-example figcaption svg {color:#007b71}
+.mcp-example blockquote {margin:20px 0 22px auto;max-width:92%;padding:14px 18px;border-radius:16px 16px 4px 16px;background:#edf4ff;color:#213e61}
+.mcp-example ol {padding:0;list-style:none}
+.mcp-example li {display:flex;align-items:baseline;gap:10px 16px;flex-wrap:wrap;padding:9px 0;font-size:14px;color:var(--muted);border-top:1px solid var(--hair)}
+.mcp-example code {font:13px/1.5 Menlo,monospace;min-width:124px;color:#006d61}
 .install {padding:100px 0}
 .install ol {display:grid;grid-template-columns:repeat(3,1fr);list-style:none;counter-reset:steps;gap:5%;padding:0;margin:46px 0 0}
 .install li {border-top:1px solid var(--hair);padding-top:24px;counter-increment:steps}
@@ -107,7 +116,8 @@ h2 {font-size:clamp(30px,3vw,42px);line-height:1.17;letter-spacing:-.045em;text-
 .find input {border:0;width:100%;min-width:0;outline:0;background:none;font-size:15px}
 #topics a {justify-content:space-between;border-bottom:1px solid var(--hair);padding:13px 0;color:var(--ink);font-weight:500}
 #topics a svg,#topics a:hover {color:var(--blue);text-decoration:none}
-footer.wrap {gap:26px;min-height:100px}
+.footer-links {gap:26px;min-height:96px}
+.copyright {padding:4px 0 34px;text-align:center;font-size:14px;color:#66758d;text-wrap:balance}
 footer .brand {margin-right:auto;font-size:17px}
 footer .brand img {width:34px}
 body:has(dialog[open]) {overflow:hidden}
@@ -116,7 +126,9 @@ dialog::backdrop {background:#051327ce}
 dialog img {width:auto;max-width:96vw;max-height:92vh}
 dialog button {position:fixed;top:14px;right:14px;font-size:25px;line-height:36px;width:36px;border-radius:50%;background:#fff;box-shadow:0 2px 12px #07162936}
 @media(max-width:900px) {
-  nav {gap:19px}
+  nav {gap:14px}
+  nav a {font-size:14px}
+  .mcp-example {padding:18px}
   .example,.feature-row,.manual {gap:5%}
   .waves {height:585px}
   .chart {padding:14px}
@@ -140,17 +152,20 @@ dialog button {position:fixed;top:14px;right:14px;font-size:25px;line-height:36p
   .hero {padding-bottom:30px}
   .example,.feature-row,.manual,.install ol {grid-template-columns:minmax(0,1fr);gap:34px}
   .example,.manual,.install,.features {padding-block:60px}
-  .reverse {margin-top:60px}
+  .feature-row + .feature-row {margin-top:60px}
   .reverse .copy {order:0}
   .install ol {margin-top:30px;gap:20px}
   .install li {padding-top:18px}
   .expand {width:28px;height:28px;right:8px;bottom:8px;font-size:13px}
-  footer.wrap {flex-wrap:wrap;gap:14px 22px;padding:26px 0}
+  .footer-links {flex-wrap:wrap;gap:14px 22px;padding:26px 0}
+  .copyright {padding-bottom:26px;font-size:13px}
   footer .brand {width:100%}
   dialog img {max-width:none;max-height:none;width:max(96vw,960px)}
   dialog {cursor:default}
 }
 @media(max-width:540px) {
+  .mcp-example li {display:grid;gap:2px}
+  .mcp-example blockquote {max-width:100%;font-size:15px}
   .intro p {font-size:18px;margin-top:18px}
   h1 {font-size:clamp(44px,12.8vw,62px)}
   .actions {gap:8px;margin-top:24px}

@@ -4,10 +4,10 @@
 <h1 align="center">LaTeX Desk</h1>
 <p align="center">
   <strong>在 Mac 上写论文，源码、PDF 和 AI 助手同屏。</strong><br>
-  本地项目库 · 自动保存 · 版本对比 · 可选 AI 审阅
+  本地项目库 · 自动保存 · 版本对比 · 内置 AI 写作助手 · MCP 服务
 </p>
 <p align="center">
-  <strong>简体中文</strong>　·　<a href="README.en.md">English</a>
+  <a href="https://gewu-insight.com/latexdesk/"><strong>LaTeX Desk 官网 ↗</strong></a>　·　<strong>简体中文</strong>　·　<a href="README.en.md">English</a>
 </p>
 <p align="center">
   <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg"><strong>↓ 下载 Mac 版 0.6.8</strong></a>　·
@@ -22,10 +22,17 @@
 ![在 LaTeX Desk 里编辑光学示例，右侧 PDF 显示透射曲线。](docs/images/writing.png)
 
 <p align="center">
-  <a href="docs/index.html">交互演示源码</a>　·
-  <a href="docs/USER_GUIDE.html">图文手册源码</a>　·
+  <a href="https://gewu-insight.com/latexdesk/#example">交互演示</a>　·
+  <a href="https://gewu-insight.com/latexdesk/USER_GUIDE.html">在线图文手册</a>　·
   <a href="examples/README.md">示例操作说明</a>
 </p>
+
+## 在哪里用 AI
+
+| 写作方式 | 如何开始 |
+| --- | --- |
+| [在编辑器里用内置 AI 助手](https://gewu-insight.com/latexdesk/#ai) | 点 **AI**，选择 Codex 或兼容的 API。选中一段润色，或让助手通读项目。默认先在 **Review** 里核对多处修改，确认后再写入、编译。无需开启 MCP。 |
+| [从外部对话通过 MCP 操作稿件](https://gewu-insight.com/latexdesk/#mcp) | 在首页点 **Connect Codex**，再为目标稿件开启 **MCP**。外部客户端可读取和修改已共享的源码、编译并核对 PDF 文字。外部写入不经过内置 **Review**，请只授权给可信客户端。 |
 
 ## 打开第一篇稿件
 
@@ -48,11 +55,11 @@
 
 </details>
 
-## 同一个项目，分别编译正文和补充材料
+## 在本地项目库里查找和整理稿件
 
-**All projects** 把项目库各层文件夹里的稿件列在同一张表中。找到 **Cavity optics**，在 **Main file** 为 `main.tex` 的一行点击标题。按 **⌘0** 或点左上角的小房子回到首页，再打开同一项目的 `supplement.tex`。两个标签分别保留光标和 PDF 位置。
+**All projects** 汇总所有文件夹中的稿件。按 **⌘F** 搜索标题、标签或文件名，点击标题即可打开。给常用稿件加星，下次直接从 **Favorites** 进入。切到 **Library root** 可以按磁盘目录浏览和整理项目。
 
-回到首页后，仍可从顶部标签切回已打开的稿件。点标签上的 **×** 可关闭稿件，包括最后一篇。点击 Dock 图标会回到离开时的页面。
+按 **⌘0** 回到首页，再打开其他稿件。每个标签都保留光标和 PDF 位置。点标签上的 **×** 可关闭稿件，包括最后一篇。点击 Dock 图标会回到离开时的页面。
 
 <p align="center">
   <img src="docs/images/library-all.png" width="49%" alt="All projects 把项目库中各层文件夹的稿件合在一张表里。">
@@ -73,7 +80,7 @@
 | 管理项目里的文件 | **⇧⌘B** 打开 **Project Files**，可新建文件、创建子目录、复制和粘贴。 |
 | 更改库的位置 | 默认目录是 `~/Documents/LaTeX Projects`。在 **Settings** 确认后，整个库连同目录和废纸篓一起移动。项目和整库移动限同一磁盘卷。 |
 
-## 在稿件旁边审阅 AI 修改
+## 在编辑器里用内置 AI 助手改稿
 
 点 **AI** 或按 **⌥⌘A**，左侧继续写源码，右上看 PDF，右下与助手对话。拖动中间的横线调整高度。聊天时仍能翻页、缩放和双击 PDF 定位源码。再点 **AI** 收起聊天，PDF 会铺满右侧。
 
@@ -147,9 +154,9 @@
 
 连续自动保存会合并显示，展开后仍可逐次查看。**Restore file…** 只恢复当前文件。恢复后可按 **⌘Z** 撤销，按 **⌘S** 更新 PDF。历史保存在本机，图片等二进制文件不进入快照，请另行备份项目。
 
-## 从外部 Codex 对话操作稿件
+## 通过 MCP 从外部 Codex 对话操作稿件
 
-如果平时已经在 Codex 里讨论论文，可以通过 MCP 接着改。只使用上面的内置 AI 时，可以跳过这一步。
+LaTeX Desk 内置本地 [MCP 服务](https://gewu-insight.com/latexdesk/USER_GUIDE.html#mcp)。已有的 Codex 对话可以直接操作编辑器中已打开并授权的稿件。
 
 1. 从“应用程序”启动 LaTeX Desk，点击首页左下角的 **Connect Codex** 完成注册。
 2. 打开目标稿件，开启右下角的 **MCP**。多篇同时打开时，按 **⇧⌘C** 复制当前稿件标识，粘贴到 Codex 对话中。

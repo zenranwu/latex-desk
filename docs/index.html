@@ -28,6 +28,7 @@
       <nav id="links">
         <a href="#tour" data-en="Tour">功能导览</a>
         <a href="#example" data-en="Examples">示例项目</a>
+        <a href="#ai" data-en="AI &amp; MCP">AI 与 MCP</a>
         <a href="#install" data-en="Installation">安装指南</a>
         <a href="#guide" data-en="User guide">使用手册</a>
       </nav>
@@ -102,9 +103,9 @@
         <div class="feature-row">
           <div class="copy">
             <p class="label" data-en="Local library">本地项目库</p>
-            <h2 data-en="Two manuscripts, one project.">一套项目，两份稿件。</h2>
-            <p data-en="Keep the main paper and supplement in separate tabs with their own PDFs. All projects lists every manuscript across folders. Choose Library root to browse the folders on disk.">正文和补充材料共用图片和参考文献，各有独立标签和 PDF。All projects 平铺全部稿件，Library root 按磁盘目录显示。</p>
-            <p data-en="Drag a manuscript onto a folder to move its whole project. Right-click a folder in the sidebar to rename it.">拖动稿件到目标文件夹，确认后移动整个项目。右键点侧栏里的文件夹即可改名。</p>
+            <h2 data-en="Find papers by title. Organize by topic.">按标题查找，按课题整理。</h2>
+            <p data-en="Search across folders in All projects by title, tag or filename. Star the papers you work on most to keep them in Favorites.">在 All projects 里输入标题、标签或文件名，就能跨文件夹查找稿件。给常用稿件加星，下次直接从 Favorites 打开。</p>
+            <p data-en="Library root shows the folders on your Mac. Drag a manuscript to a folder and confirm to move the whole project, including figures and references.">切到 Library root，按 Mac 上的文件夹浏览项目。把稿件拖到目标文件夹并确认，源码、图片和参考文献会随项目一起移动。</p>
             <a class="jump" href="USER_GUIDE.html#organize" data-guide="organize"><span data-en="Organize projects">整理项目</span><svg><use href="#arrow"/></svg></a>
           </div>
           <div class="library">
@@ -112,15 +113,36 @@
             <button class="zoomable crop" aria-label="Zoom"><img src="images/library-all.png" alt="All projects" loading="lazy"><span class="expand"><svg><use href="#zoom"/></svg></span></button>
           </div>
         </div>
-        <div class="feature-row reverse">
+        <div class="feature-row reverse" id="ai">
           <div class="copy">
-            <p class="label" data-en="Optional AI tools">可选的 AI 助手</p>
-            <h2 data-en="Check every change before it lands.">改稿之前，先看差异。</h2>
-            <p data-en="Polish a selection or ask the assistant to check terminology across files. In Review mode, approve the proposed changes together, then check the rebuilt PDF.">框选一段就能润色、精简或翻译。也可以让助手检查整篇论文的术语，在 Review 模式下一次核对多处修改，确认后再写入、编译。</p>
-            <p data-en="Choose Codex or a compatible API. Dictation runs on your Mac. Project chat may send source, build messages and PDF text to the service you authorize.">可选 Codex 或兼容的 API。听写在本机完成。项目对话经授权后，可向所选服务发送源码、编译信息与 PDF 文字。</p>
+            <p class="label" data-en="Built-in AI assistant">内置 AI 写作助手</p>
+            <h2 data-en="Review edits beside your PDF.">对照 PDF，直接在编辑器里改稿。</h2>
+            <p data-en="Click AI to open chat below the PDF. Polish a selection or ask the assistant to check terminology across files. In Review mode, inspect all proposed edits together before applying them and recompiling.">点 AI，在 PDF 下方打开对话。选中一段就能润色、精简或翻译，也可以直接让助手核对整篇论文的术语。用 Review 一次看完多处修改，确认后再写入、编译。</p>
+            <p data-en="Connect Codex or a compatible API. No MCP setup is needed. You choose which service may read project files, build messages and PDF text.">内置助手可连接 Codex 或兼容的 API，无需配置 MCP。由你决定是否允许所选服务读取项目源码、编译信息和 PDF 文字。</p>
             <a class="jump" href="USER_GUIDE.html#chat" data-guide="chat"><span data-en="Review an edit">查看改稿流程</span><svg><use href="#arrow"/></svg></a>
+            <a class="jump" href="#mcp"><span data-en="Working in Codex? Use MCP">在外部对话中使用 MCP</span><svg><use href="#arrow"/></svg></a>
           </div>
           <button class="revision zoomable" aria-label="Zoom"><img src="images/selection-review.png" loading="lazy" alt="Polish · Changes · Apply"><span class="expand"><svg><use href="#zoom"/></svg></span></button>
+        </div>
+        <div class="feature-row" id="mcp">
+          <div class="copy">
+            <p class="label" data-en="Local MCP server">内置 MCP 服务</p>
+            <h2 data-en="Edit an open manuscript from Codex.">从 Codex 修改正在写的论文。</h2>
+            <p data-en="Click Connect Codex on Home, then turn on MCP for the manuscript you want to share. An external MCP client can read and edit its source, compile it and check the text of the updated PDF.">在首页点 Connect Codex，再为要共享的稿件打开 MCP。外部 Codex 对话就能读取和修改这篇稿件的源码，编译后核对最新 PDF 的文字。</p>
+            <p data-en="Only open, shared manuscripts are available. External edits bypass the built-in Review step. Switch to MCP Off to revoke access.">只有已打开且授权的稿件可供访问。外部修改会直接写入，不经过内置的 Review 确认。切回 MCP Off 即可撤销授权。</p>
+            <a class="jump" href="USER_GUIDE.html#mcp" data-guide="mcp"><span data-en="Connect a trusted MCP client">查看 MCP 连接步骤</span><svg><use href="#arrow"/></svg></a>
+          </div>
+          <figure class="mcp-example">
+            <figcaption><svg><use href="#ai"/></svg><span data-en="Example request in Codex">外部 Codex 对话示例</span></figcaption>
+            <blockquote data-en="In the abstract, change “peak value” to “peak height”. Recompile and check the wording on page one of the PDF.">把摘要里的 “peak value” 改成 “peak height”，重新编译，检查 PDF 第一页的用词。</blockquote>
+            <ol>
+              <li><code>list_documents</code><span data-en="Identify the shared manuscript">确认已共享的目标稿件</span></li>
+              <li><code>read_source</code><span data-en="Find the phrase in the abstract">在摘要中定位原文</span></li>
+              <li><code>edit_source</code><span data-en="Apply the edit and compile">替换原文并编译</span></li>
+              <li><code>pdf_status</code><span data-en="Check that the PDF is up to date">确认 PDF 已更新</span></li>
+              <li><code>read_pdf</code><span data-en="Verify the text on page one">核对第一页的文字</span></li>
+            </ol>
+          </figure>
         </div>
       </div>
     </section>
@@ -145,11 +167,15 @@
       </div>
     </section>
   </main>
-  <footer class="wrap"><a class="brand" href="#top"><img src="images/icon.png" alt="" width="34" height="34">LaTeX Desk</a>
-    <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8" data-en="Release notes">更新说明</a>
-    <a href="https://github.com/zenranwu/latex-desk/issues" data-en="Report an issue">反馈问题</a>
-    <a href="https://github.com/zenranwu/latex-desk/blob/main/LICENSE">MIT</a>
-    <a href="https://github.com/zenranwu/latex-desk">GitHub ↗</a>
+  <footer class="wrap">
+    <div class="footer-links">
+      <a class="brand" href="#top"><img src="images/icon.png" alt="" width="34" height="34">LaTeX Desk</a>
+      <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8" data-en="Release notes">更新说明</a>
+      <a href="https://github.com/zenranwu/latex-desk/issues" data-en="Report an issue">反馈问题</a>
+      <a href="https://github.com/zenranwu/latex-desk/blob/main/LICENSE">MIT</a>
+      <a href="https://github.com/zenranwu/latex-desk">GitHub ↗</a>
+    </div>
+    <p class="copyright" lang="en">Copyright © 2026 Zhengran Wu and Lingyuan Kong.</p>
   </footer>
   <dialog id="lightbox" aria-label="Preview"><button aria-label="Close">×</button><img alt=""></dialog>
 </body>

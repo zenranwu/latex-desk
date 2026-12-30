@@ -4,10 +4,10 @@
 <h1 align="center">LaTeX Desk</h1>
 <p align="center">
   <strong>Write LaTeX on your Mac, with the PDF and your AI assistant in view.</strong><br>
-  Local project library · Autosave · Version comparison · Optional AI review
+  Local library · Autosave · Version history · Built-in AI assistant · MCP server
 </p>
 <p align="center">
-  <a href="README.md">简体中文</a>　·　<strong>English</strong>
+  <a href="https://gewu-insight.com/latexdesk/?lang=en"><strong>LaTeX Desk website ↗</strong></a>　·　<a href="README.md">简体中文</a>　·　<strong>English</strong>
 </p>
 <p align="center">
   <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg"><strong>↓ Download for Mac 0.6.8</strong></a>　·
@@ -22,10 +22,17 @@
 ![The Cavity optics project with its source and compiled transmission plot side by side.](docs/images/writing.png)
 
 <p align="center">
-  <a href="docs/index.html">Interactive demo source</a>　·
-  <a href="docs/guide-en.html">Illustrated guide source</a>　·
+  <a href="https://gewu-insight.com/latexdesk/?lang=en#example">Interactive demo</a>　·
+  <a href="https://gewu-insight.com/latexdesk/guide-en.html">Illustrated user guide</a>　·
   <a href="examples/README.md">Example walkthroughs (中文)</a>
 </p>
+
+## Two ways to work with AI
+
+| Where you work | How to get started |
+| --- | --- |
+| [In the editor with the built-in assistant](https://gewu-insight.com/latexdesk/?lang=en#ai) | Click **AI** and choose Codex or a compatible API. Polish a selection or ask about the whole project. By default, **Review** lets you check proposed edits together before applying them and recompiling. No MCP setup is needed. |
+| [In an external chat via MCP](https://gewu-insight.com/latexdesk/?lang=en#mcp) | Click **Connect Codex** on Home and enable **MCP** for the manuscript. External clients can read and edit shared source, compile it and check PDF text. These edits bypass **Review**, so only grant access to trusted clients. |
 
 ## Open your first manuscript
 
@@ -48,11 +55,11 @@ The native editor supports UTF-8 LaTeX and BibTeX source files up to 2 MB each. 
 
 </details>
 
-## Compile the paper and supplement separately
+## Find and organize manuscripts in your local library
 
-**All projects** lists every manuscript in the library, including those in subfolders. In **Cavity optics**, click the title next to `main.tex`. Press **⌘0** or click the small house to return Home, then open `supplement.tex`. Each tab keeps its own cursor and PDF position.
+**All projects** lists manuscripts across all folders. Press **⌘F** to search by title, tag or filename, then click a title to open it. Star a paper to keep it in **Favorites**. Switch to **Library root** to browse and organize folders on disk.
 
-The tabs stay visible on Home. Click **×** to close any manuscript, including the last one. Clicking the Dock icon takes you back to the page you left.
+Press **⌘0** to return Home and open another manuscript. Each tab keeps its own cursor and PDF position. Click **×** to close any manuscript, including the last one. Clicking the Dock icon takes you back to the page you left.
 
 <p align="center">
   <img src="docs/images/library-all.png" width="49%" alt="All projects lists manuscripts from every folder in one table.">
@@ -73,7 +80,7 @@ The tabs stay visible on Home. Click **×** to close any manuscript, including t
 | Manage files inside a project | Press **⇧⌘B** for **Project Files** to create files and subfolders or to copy and paste files. |
 | Move the library | The default is `~/Documents/LaTeX Projects`. Changing it in **Settings** moves the whole library, including subfolders and Trash. The destination must be on the same volume for both project and library moves. |
 
-## Review AI suggestions beside your manuscript
+## Revise your manuscript with the built-in AI assistant
 
 Click **AI** or press **⌥⌘A**. Keep writing on the left while you check the PDF above the chat on the right. Drag the horizontal divider to resize the panes. You can still turn pages, zoom and double-click the PDF to find the source. Click **AI** again to give the PDF the full right column.
 
@@ -147,9 +154,9 @@ Click **History** and select a timestamp on the right. On the left, additions an
 
 Expand a group of consecutive autosaves to see individual saves. **Restore file…** restores only the current file. Press **⌘Z** to undo the restore or **⌘S** to update the PDF. History stays on your Mac and excludes images and other binaries. Keep a separate project backup.
 
-## Work from an external Codex conversation
+## Work from an external Codex conversation via MCP
 
-Use MCP if you’re already discussing a manuscript in Codex. You can skip this setup for the built-in assistant.
+LaTeX Desk includes a local [MCP server](https://gewu-insight.com/latexdesk/guide-en.html#mcp). An existing Codex conversation can work directly with manuscripts you have open and shared in the editor.
 
 1. Launch LaTeX Desk from **Applications**. Click **Connect Codex** at the bottom left of Home to register the connection.
 2. Open your manuscript and switch on **MCP** at the bottom right. If several manuscripts are open, press **⇧⌘C** and paste the current manuscript’s identifier into Codex.
