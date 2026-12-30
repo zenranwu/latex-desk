@@ -175,3 +175,10 @@ bash tests/codex-writer.sh
 - 构建后运行 `bash tests/dictation-audio.sh`。自动模式按实时速度听写“中文、英文、中文”，再快速送入六段合成语音，验证暂停、重复、积压和录音末尾静音时的顺序与次数。
 - `bash tests/codex-writer.sh` 模拟各类 HTTP 200 无效回复，验证仅显示本地诊断，等待用户决定是否重发。`bash tests/chat-turn.sh` 核对六文件批次、延后读取的权限与中文长报告。
 - `bash tests/chat-project.sh --responses --resume` 模拟 HTTP 200 返回网页，核对手动继续、外部改稿保护、计时及长回复完整性。再运行 `bash tests/chat-project.sh --resume` 和 `bash tests/chat-project.sh --responses --resume --multi-agent`，验证其他协议和多智能体的回复。测试只使用模拟服务与本机 TeX。
+
+## 0.6.8 分屏与目录浏览
+
+- `bash tests/writing-split.sh` 编译一份双页示例，检查分屏、翻页与缩放、拖动比例、收起再展开、草稿和工具栏间距。输出 `build/writing-split.png` 和窄版预览。离屏截图缺少 PDFKit 的异步图层，因此按预览坐标绘制同一份编译后的 PDF 页面。对话为本地示例。
+- `bash tests/writing-chat.sh` 检查最低 256 点高的聊天区内的输入、口述、选区操作、暂停和审核。另用 `bash tests/assistant.sh` 检查独立选区工具。
+- `DESK_LIBRARY_PREVIEW=1 bash tests/library-window.sh` 用临时项目覆盖目录浏览、上一级、递归搜索、侧栏排序、稿件行定位、取消和确认移动、恢复与共享权限。截图写入 `build/library-folders.png`。手工复核时把示例项目分别拖到列表中的子目录、左侧文件夹和 All projects，查看目标提示并核对确认框。
+- 构建后运行 `bash tests/guide.sh "LaTeX Desk.app/Contents/Resources"` 核对应用内手册的离线图片、搜索、缩放与窄窗口。

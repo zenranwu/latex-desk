@@ -91,7 +91,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 </head>
 <body>
 <div id="rail" hidden>
-<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.7</small></div></a>
+<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.8</small></div></a>
 <label class="find"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="query" aria-label="搜索手册" autocomplete="off" placeholder="搜索手册" maxlength="100"><span>⌘F</span></label>
 <nav aria-label="手册目录"></nav>
 </div>
@@ -110,7 +110,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <ol class="steps">
 <li data-number="1"><h3>打开或新建项目</h3><p>在首页点 <strong>New project</strong>，输入项目名，选好编译引擎后点 <strong>Create</strong>。已有稿件可点 <strong>Open .tex…</strong>，从 Overleaf 下载的源码包可用 <a href="#library">Import ZIP</a> 导入。</p></li>
 <li data-number="2"><h3>改一行，看看 PDF</h3><p>在左侧编辑正文。停笔约一秒，底部的 <strong>Saved</strong> 表示源码已保存。按 <kbd>⌘S</kbd> 编译，看到 <strong>PDF up to date</strong> 后，在右侧双击一行正文即可跳回源码。</p></li>
-<li data-number="3"><h3>让助手检查稿件</h3><p>点 <strong>AI</strong> 打开右侧对话框，保留 <strong>Project</strong> 和 <strong>Review</strong>。直接说“检查全文的符号是否一致，先列出建议”。需要改稿时，看完差异再点 <strong>Apply all</strong>。<a href="#chat">查看完整示例</a></p></li>
+<li data-number="3"><h3>让助手检查稿件</h3><p>点 <strong>AI</strong> 在 PDF 下方打开对话框，保留 <strong>Project</strong> 和 <strong>Review</strong>。直接说“检查全文的符号是否一致，先列出建议”。需要改稿时，看完差异再点 <strong>Apply all</strong>。<a href="#chat">查看完整示例</a></p></li>
 </ol>
 <h3>常用操作</h3>
 <div class="links">
@@ -126,16 +126,16 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <h2>从首页打开、新建或导入稿件</h2>
 <p>点写作窗口左上角红黄绿按钮旁的小房子 <strong>Home</strong>，或按 <kbd>⌘0</kbd> 回到项目库。项目库顶部只列出已打开的稿件。点名称即可切回。每篇稿件有自己的标签，切换时保留编辑和 PDF 阅读位置。点标签栏的 <strong>+</strong> 或按 <kbd>⌘T</kbd> 回首页搜索下一篇。再次打开同一篇会切回已有标签。点击 Dock 图标会回到离开时的窗口。</p>
 <p>在编辑器里将鼠标移到标签上，点左侧的 <strong>×</strong> 关闭这篇稿件。回到首页后也可以点标签左侧的 <strong>×</strong>。<kbd>⌘W</kbd> 关闭当前高亮的稿件，最后一篇关闭后留在项目库。</p>
-<figure><button aria-label="点击放大图片"><img src="images/library.png" alt="首页的左侧是文件夹与标签，右侧是可直接打开的项目。"></button><figcaption>首页的左侧是文件夹与标签，右侧是可直接打开的项目。 点击图片可放大。</figcaption></figure>
+<figure><button aria-label="放大项目库"><img src="images/library.png" alt="主列表中两个文件夹排在三篇稿件上方，左侧显示目录树和标签。"></button><figcaption>单击文件夹进入目录，也可以把项目拖到这里。点顶部标签可回到正在写的稿件。</figcaption></figure>
 
 <h3>去哪儿找稿件</h3>
 <ul>
-<li><strong>All projects</strong> 显示项目库文件夹里的稿件。默认位置是 <code>~/Documents/LaTeX Projects</code>。按 <kbd>⌘F</kbd> 搜索名称、标签或路径，按回车打开。点 <strong>Title</strong> 或 <strong>Last modified</strong> 排序，单击稿件行打开。最近一周用 <strong>Just now</strong>、<strong>15 minutes ago</strong>、<strong>1 hour ago</strong> 等相对时间，之后显示日期。悬停可查看具体时间。</li>
+<li><strong>All projects</strong> 回到项目库顶层。列表先显示子文件夹，再显示当前目录的稿件。单击文件夹进入，点标题左侧的箭头返回上一级。焦点在列表时也可以按 <kbd>⌘↑</kbd>。默认位置是 <code>~/Documents/LaTeX Projects</code>。按 <kbd>⌘F</kbd> 在当前目录及子目录中搜索稿件名称、标签或路径，按回车打开。点 <strong>Title</strong> 或 <strong>Last modified</strong> 排序，单击稿件行打开。最近一周用 <strong>Just now</strong>、<strong>15 minutes ago</strong>、<strong>1 hour ago</strong> 等相对时间，之后显示日期。悬停可查看具体时间。</li>
 <li><strong>Recent…</strong> 列出最近打开的稿件，区分库内 <strong>In Library</strong> 和库外 <strong>External</strong>。右键选 <strong>Remove from Recent</strong> 只清除最近访问记录，文件和库内项目都保留。</li>
 </ul>
 <h3>新建项目或导入 Overleaf 源码</h3>
 <ol>
-<li>在左侧选目标文件夹，或点 <strong>All projects</strong> 选库的顶层。点 <strong>Folders</strong> 旁的 <strong>+</strong> 可在当前位置建子文件夹。</li>
+<li>在列表或左侧栏选择目标文件夹，或点 <strong>All projects</strong> 选库的顶层。点 <strong>Folders</strong> 旁的 <strong>+</strong> 可在当前位置建子文件夹。</li>
 <li>从头写作时，点 <strong>New project</strong>，输入名称，选择编译引擎，再点 <strong>Create</strong>。例如输入 <code>Paper</code> 会创建 <code>Paper/main.tex</code>。若用 <strong>File → New .tex…</strong>，同样的名称会创建 <code>Paper/Paper.tex</code>。</li>
 <li>已有源码包时，点 <strong>Import ZIP</strong>，选择一个或多个 ZIP，也可直接选择 Overleaf 批量下载包。点 <strong>Import</strong> 后，每个项目会解压到独立文件夹，重名自动另取名称。导入只提取包内文件，不编译，也不开启 MCP 共享。</li>
 </ol>
@@ -155,6 +155,8 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 </ol>
 <aside><strong>入库会移动整个项目文件夹。</strong>同目录的其他主稿、子目录和隐藏文件也会一起移动。散放在桌面、下载或文稿目录顶层的源码，请先连同图片、参考文献等整理到独立文件夹。先关闭外部编辑器，操作中请勿强制退出。</aside>
 <h3>改名称、换位置还是留副本</h3>
+<p>把稿件拖到主列表或左侧栏里的文件夹，核对来源和目标后点 <strong>Move Project</strong>。要移回项目库顶层，拖到左上方的 <strong>All projects</strong>。点 <strong>Cancel</strong> 可保留原位置。若正文与补充材料共用目录，移动其中任一行会带上整个项目。只想改一篇的标题时，用 <strong>Rename Manuscript…</strong>。</p>
+<p>在左侧上下拖动同级文件夹或同组标签，看到绿色插入线后松手。顺序会自动保存，主列表中的文件夹也会跟着排列。侧栏支持滚轮和触控板滚动，排序不改变磁盘目录结构。</p>
 <p>在首页右键稿件或点行尾的 <strong>…</strong>。移动、重命名文件夹和复制均要求源目录与目标位于同一磁盘卷。已有文件不会被覆盖。</p>
 <table>
 <thead><tr><th>目的</th><th>选择</th><th>结果</th></tr></thead>
@@ -200,6 +202,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <p>打开稿件后，左侧是当前编辑的源文件，右侧是整篇稿件的 PDF。比如主文件是 <code>main.tex</code>，左侧正在修改 <code>sections/results.tex</code>，按 <kbd>⌘S</kbd> 仍会编译整篇论文。</p>
 
   <h3>切换章节，找到实际文件</h3>
+  <p>左侧工具栏会随窗口宽度调整间距。空间较小时，历史、定位等按钮只显示图标。把指针停在图标上可查看用途和快捷键。</p>
   <ol>
     <li>点左上角文件名，或按 <kbd>⌘B</kbd> 打开 <strong>Manuscript → Source Files</strong>，选择正文、章节或参考文献文件。鼠标停在文件名上可查看完整路径。</li>
     <li>列表里没有目标文件时，按 <kbd>⇧⌘B</kbd> 打开 <strong>Project Files…</strong>，双击项目内的 <code>.tex</code> 或 <code>.bib</code>。若要让新章节参与编译，需在正文中引用它，例如 <code>\input{sections/results}</code>。</li>
@@ -229,7 +232,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 
   <h3>在源码和 PDF 之间跳转</h3>
   <ol>
-    <li>按 <kbd>⌘S</kbd> 编译，等到 <strong>PDF up to date</strong>。若右侧正在聊天，点聊天面板右上角的关闭按钮回到 PDF。</li>
+    <li>按 <kbd>⌘S</kbd> 编译，等到 <strong>PDF up to date</strong>。聊天时也可以直接在右上方查看 PDF。</li>
     <li>在左侧要检查的句子中放置光标，点 <strong>Show in PDF</strong> 或按 <kbd>⌥⌘J</kbd>。右侧会跳到相应位置。</li>
     <li>反过来，双击 PDF 中的一段正文，可返回对应的源文件和行。定位依赖编译生成的 SyncTeX 信息。点图像、公式或页边空白时可能定位不准，可试试相邻的文字。</li>
   </ol>
@@ -314,7 +317,9 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 
 <section id="chat" data-group="AI 助手" data-keywords="AI Project Chat Selection Review Automatic Apply all Discard Undo Forget Project Access Edit Selection Continue Pause Dictation Multi-agent Ultra Astra 多智能体 推理强度 超时 语音输入">
   <h2>让 AI 修改一段话或整篇论文</h2>
-  <p>打开稿件，点工具栏的 <strong>AI</strong>，或按 <kbd>⌥⌘A</kbd> 打开 <strong>Manuscript → Project Chat</strong>。右侧会从 PDF 切到聊天。先看顶部的服务名，第一次使用可先<a href="#models">设置模型</a>。内置聊天可以在 <strong>MCP Off</strong> 时使用。</p>
+  <p>打开稿件，点工具栏的 <strong>AI</strong>，或按 <kbd>⌥⌘A</kbd> 打开 <strong>Manuscript → Project Chat</strong>。对话在 PDF 下方展开，左侧源码保持原有高度。先看顶部的服务名，第一次使用可先<a href="#models">设置模型</a>。内置聊天可以在 <strong>MCP Off</strong> 时使用。</p>
+  <p>上下拖动 PDF 与聊天之间的横线可以调整比例，每篇稿件分别记住。聊天时仍然可以翻页、缩放和双击 PDF 跳回源码。点聊天右上角的 <strong>×</strong> 或再按 <kbd>⌥⌘A</kbd> 收起对话，PDF 重新铺满右侧。再次展开时，同一标签里的对话和输入草稿仍在。退出应用前请另存需要保留的对话。</p>
+  <figure><button aria-label="放大 PDF 与聊天分屏"><img src="images/writing-split.png" alt="左边编辑公式，右上查看排版，右下和助手核对摘要。"></button><figcaption>示例稿件与模拟对话。拖动中间的横线，可以多给 PDF 或聊天留些空间。</figcaption></figure>
   <h3>在输入框下方选模型和推理强度</h3>
   <p>使用 OpenAI API 或提供标准模型列表的自定义接口时，点输入框下方的模型名即可查询当前服务的模型。切换模型会为本标签开启新对话并保留输入草稿，其他标签和全局默认值不变。要改默认值，点顶部齿轮。</p>
   <p>使用 <strong>Custom API</strong> 或支持推理强度的 OpenAI 模型时，点 <strong>Default</strong> 选择档位。较高档位可能增加耗时和费用。Default 不发送强度参数。自定义服务可能忽略或拒绝某些档位，如遇报错请切回 Default 后重试。选区快捷操作和项目聊天都使用当前标签的档位。</p>
@@ -331,7 +336,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <p>项目助手在同一轮内复用已读片段。一次可以请求最多六个相关文件，较大的片段会分批读取。活动记录会标出文件和行号。</p>
   <p><strong>Step</strong> 后的数字代表当前步骤。<strong>Connecting</strong> 表示正在连接，<strong>Waiting for reply</strong> 表示请求已发出，<strong>Receiving reply</strong> 表示开始收到数据。用时按步骤单独计算。等待回答时，应用不会在 150 秒强制结束任务。模型请求的行号超过文件末尾时，助手会标明总行数，继续读取同批其他文件。可以手动暂停，断网、服务超时、接口返回空内容或无法解析的数据、连续读取而没有新内容时也会暂停。如果提示收到了网页，先核对服务地址和网络代理。点 <strong>Continue</strong> 接着处理。中断的请求会重发一次，服务可能再次计费。已完成的写入和编译不会因重试而重复执行。</p>
   <figure class="composer"><button aria-label="放大暂停和继续按钮"><img src="images/chat-continue.png" alt="暂停的项目聊天保留读取进度，右下角有 Continue 和 End task。"></button><figcaption>选择 Continue 续接，选择 End task 放弃本轮进度。</figcaption></figure>
-  <p>暂停时可以切回 PDF，保留稿件标签即可。进度只保存在本次运行的内存中。若相关文件、授权或服务发生变化，助手会先拦下过期请求。点 <strong>End task</strong> 结束本轮，核对文件后再开始新任务。关闭稿件、退出应用或点停止会清除续接进度。</p>
+  <p>暂停时可以收起对话，保留稿件标签即可。进度只保存在本次运行的内存中。若相关文件、授权或服务发生变化，助手会先拦下过期请求。点 <strong>End task</strong> 结束本轮，核对文件后再开始新任务。关闭稿件、退出应用或点停止会清除续接进度。</p>
   <h3>选中一段话，直接润色</h3>
   <ol>
     <li>在左侧源码里框选一段文字。右侧聊天框上方会出现一排快捷按钮。先框选再打开 <strong>AI</strong> 也可以。仅框选不会发送内容。</li>
@@ -348,7 +353,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <ol>
     <li>第一次使用这个服务和模型时，核对弹窗里的目录和目标服务。点 <strong>Allow for This Project</strong> 后，每次项目请求都会发送文件名列表和主文件开头最多 60 行。助手还可按需获取相关源码、文本、编译诊断和 PDF 提取文字。一次任务可能调用模型多次。</li>
     <li>在 <strong>Review</strong> 下，按文件核对差异。<code>-</code> 表示删除，<code>+</code> 表示新增。<strong>Apply all</strong> 会一起写入本批改动并自动编译。<strong>Discard</strong> 只放弃待审核的这一批。助手只能改已有的 <code>.tex</code> 和 <code>.bib</code> 文件。</li>
-    <li>编译失败时，助手可以根据日志继续提出修复，仍须逐批确认。成功后，助手可核对 PDF 文字。点 <strong>Back to PDF</strong> 查看实际排版和图表。若状态为 <strong>Build failed</strong>，屏幕上可能仍是上次成功的 PDF。</li>
+    <li>编译失败时，助手可以根据日志继续提出修复，仍须逐批确认。成功后，助手可核对 PDF 文字。在右上方的 PDF 中查看实际排版和图表。若状态为 <strong>Build failed</strong>，屏幕上可能仍是上次成功的 PDF。</li>
   </ol>
 
 <figure><button aria-label="点击放大图片"><img src="images/project-chat.png" alt="同一次对话修改了两份文件。核对红色删除和绿色新增后，点 Apply all。"></button><figcaption>同一次对话修改了两份文件。核对红色删除和绿色新增后，点 Apply all。 点击图片可放大。</figcaption></figure>
@@ -448,7 +453,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <table>
     <thead><tr><th>快捷键</th><th>操作</th></tr></thead>
     <tbody>
-      <tr><td><kbd>⌥⌘A</kbd></td><td>切换右侧项目对话与 PDF</td></tr>
+      <tr><td><kbd>⌥⌘A</kbd></td><td>展开或收起 PDF 下方的项目对话</td></tr>
       <tr><td><kbd>回车</kbd> / <kbd>⇧回车</kbd></td><td>在项目对话中发送消息 / 换行</td></tr>
       <tr><td><kbd>⇧⌘C</kbd></td><td>开启 MCP 后复制当前稿件标识，供外部客户端核对目标</td></tr>
     </tbody>

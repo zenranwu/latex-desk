@@ -92,7 +92,8 @@ extension DeskApp {
 
     func selectRevealedProject() {
         guard let browser = window as? ProjectBrowser, let root = browser.revealRoot,
-              let row = browser.indices.firstIndex(where: { recents[$0]["root"] as? String == root }) else { return }
+              let index = browser.indices.firstIndex(where: { recents[$0]["root"] as? String == root }) else { return }
+        let row = browser.folderRows.count + index
         table.selectRowIndexes([row], byExtendingSelection: false)
         table.scrollRowToVisible(row)
     }
@@ -109,6 +110,15 @@ extension DeskApp {
     @objc func moveProject(_ sender: Any?) {
         guard !busy, let row = selectedProject(sender), row["trashed"] as? Bool != true else { return }
         chooseDestination(row, action: .move)
+    }
+
+    @discardableResult
+    func reviewDroppedProject(_ token: String, into folder: URL) -> Bool {
+        guard let row = projectForDrop(token, into: folder), let tree = try? libraryTree(),
+              (try? tree.checked(parts(folder)))?.path == folder.path else { return false }
+        (window as? ProjectBrowser)?.dragProject = nil
+        reviewFolder(row, into: folder, action: .move)
+        return true
     }
 
     @objc func copyProject(_ sender: Any?) {
@@ -334,6 +344,7 @@ extension DeskApp {
         finish()
         resetLibraryFilters()
         recents = []
+        (window as? ProjectBrowser)?.indexReady = false
         reloadProjects(refreshNav: false)
         refreshRecents()
     }

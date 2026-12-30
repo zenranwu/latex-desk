@@ -142,9 +142,13 @@ private final class ChatStarter: NSButton {
     private let name: NSTextField
     private let arrow = ChatStyle.icon("arrow.up.right", size: 12, tint: ChatStyle.secondary)
     private var tracking: NSTrackingArea?
+    private let fullTitle: String
+    private let shortTitle: String
     let prompt: String
-    init(_ symbol: String, _ title: String, _ prompt: String) {
+    init(_ symbol: String, _ title: String, short: String, _ prompt: String) {
         self.prompt = prompt
+        fullTitle = title
+        shortTitle = short
         icon = ChatStyle.icon(symbol, size: 15)
         name = ChatStyle.label(title, 14, .medium)
         super.init(frame: .zero)
@@ -159,6 +163,18 @@ private final class ChatStarter: NSButton {
     override func layout() {
         super.layout()
         let y = floor((bounds.height - 20) / 2)
+        let inline = bounds.height <= 32
+        if arrow.isHidden != inline {
+            arrow.isHidden = inline
+            name.stringValue = inline ? shortTitle : fullTitle
+            name.font = .systemFont(ofSize: inline ? 12.5 : 14, weight: .medium)
+        }
+        if inline {
+            let x = max(4, floor((bounds.width - name.intrinsicContentSize.width - 22) / 2))
+            icon.frame = NSRect(x: x, y: y, width: 18, height: 20)
+            name.frame = NSRect(x: x + 22, y: y, width: max(1, bounds.width - x - 24), height: 20)
+            return
+        }
         icon.frame = NSRect(x: 13, y: y, width: 21, height: 20)
         name.frame = NSRect(x: 42, y: y, width: max(1, bounds.width - 80), height: 20)
         arrow.frame = NSRect(x: bounds.width - 30, y: y, width: 18, height: 20)
@@ -187,6 +203,7 @@ private final class ChatEntry: NSView {
     private let heading = ChatStyle.label("", 13, .semibold)
     private let plain: String
     private var measuredWidth: CGFloat = -1
+    private var measuredCompact = false
 
     init(_ kind: Kind, text: String) {
         self.kind = kind
@@ -263,12 +280,13 @@ private final class ChatEntry: NSView {
         }
     }
 
-    func place(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
-        if width == measuredWidth {
+    func place(x: CGFloat, y: CGFloat, width: CGFloat, compact: Bool) -> CGFloat {
+        if width == measuredWidth && compact == measuredCompact {
             setFrameOrigin(NSPoint(x: x, y: y))
             return frame.maxY
         }
         measuredWidth = width
+        measuredCompact = compact
         let height: CGFloat
         switch kind {
         case .user:
@@ -282,8 +300,14 @@ private final class ChatEntry: NSView {
             let size = ChatStyle.measure(body, width: width - 29)
             marker.frame = NSRect(x: 0, y: 8, width: 20, height: 20)
             body.frame = NSRect(x: 29, y: 8, width: width - 29, height: size.height)
-            copy.frame = NSRect(x: 25, y: body.frame.maxY + 3, width: 24, height: 24)
-            height = copy.frame.maxY + 10
+            if compact && size.height >= 46 {
+                // Keep the last lines in view even when the transcript is short.
+                copy.frame = NSRect(x: 0, y: body.frame.maxY - 24, width: 24, height: 24)
+                height = body.frame.maxY + 5
+            } else {
+                copy.frame = NSRect(x: 25, y: body.frame.maxY + 3, width: 24, height: 24)
+                height = copy.frame.maxY + 10
+            }
         case .activity:
             let size = ChatStyle.measure(body, width: width - 29)
             marker.frame = NSRect(x: 0, y: 5, width: 20, height: 18)
@@ -506,11 +530,11 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     private let greeting = ChatStyle.label("Ask about your paper", 24, .semibold)
     private let subtitle = ChatStyle.label("Start with a question or try a task below.", 13, .regular, ChatStyle.secondary)
     private let starters = [
-        ChatStarter("text.alignleft", "Summarize the main argument",
+        ChatStarter("text.alignleft", "Summarize the main argument", short: "Summarize",
                     "Summarize the main argument of this paper and identify any gaps in the reasoning."),
-        ChatStarter("pencil", "Polish the abstract",
+        ChatStarter("pencil", "Polish the abstract", short: "Polish",
                     "Polish the abstract for clarity and concision. Preserve the scientific meaning and all LaTeX commands."),
-        ChatStarter("function", "Check notation across sections",
+        ChatStarter("function", "Check notation across sections", short: "Notation",
                     "Check the manuscript for inconsistent notation. List the affected sections and suggest corrections.")
     ]
     private let composer = ChatPlane()
@@ -792,7 +816,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         ChatStyle.button(undo, "Undo last change", self, #selector(undoEdit), image: "arrow.uturn.backward")
         ChatStyle.button(reset, "New chat", self, #selector(resetChat), image: "square.and.pencil")
         ChatStyle.button(more, "Chat options", self, #selector(chatOptions), image: "ellipsis")
-        ChatStyle.button(close, "Back to PDF", self, #selector(closeChat), image: "xmark")
+        ChatStyle.button(close, "Close chat", self, #selector(closeChat), image: "xmark")
         for view in [mark, heading, service, undo, reset, more, close, rule, messages, statusScroll, progress,
                      quickBar, composer, review, pausedBar, context, shortcut] as [NSView] { addSubview(view) }
         for scroll in [messages, inputScroll, statusScroll, liveScroll] {
@@ -997,8 +1021,9 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         let w = bounds.width, h = bounds.height
         guard w >= 260, h >= 250 else { return }
         let tight = h < 510
+        let short = h < 450
         let inset: CGFloat = w < 440 ? 13 : 20
-        let header: CGFloat = tight ? 43 : 50
+        let header: CGFloat = short ? 37 : tight ? 43 : 50
         let edge = max(inset, floor((w - 810) / 2))
         let width = w - 2 * edge
         mark.frame = NSRect(x: inset, y: floor((header - 22) / 2), width: 21, height: 22)
@@ -1012,51 +1037,70 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         service.frame = NSRect(x: right - serviceWidth - 4, y: floor((header - 28) / 2), width: serviceWidth, height: 28)
         rule.frame = NSRect(x: 0, y: header - 1, width: w, height: 1)
 
-        let footer: CGFloat = tight ? 25 : 32
+        let crowded = h < 290 && !quickBar.isHidden && !status.string.isEmpty
+        let footer: CGFloat = crowded ? 6 : short ? 23 : tight ? 25 : 32
         let showCost = !multiAgent.isHidden && multiAgent.state == .on
-        shortcut.isHidden = (!showCost && width < 475) || reviewing || paused || selectionOnly
+        context.isHidden = crowded
+        shortcut.isHidden = crowded || (!showCost && width < 475) || reviewing || paused || selectionOnly
         context.frame = NSRect(x: edge + 3, y: h - footer + 5, width: width - (shortcut.isHidden ? 6 : 158), height: 16)
         shortcut.frame = NSRect(x: w - edge - 149, y: h - footer + 5, width: 146, height: 16)
         var bottom = h - footer
+        let actionHeight: CGFloat = short ? 42 : 52
+        let actionY = (actionHeight - 28) / 2
+        let spacing: CGFloat = short ? 6 : 9
+        // Reserve a readable part of the transcript even with a long draft,
+        // an error and all four selection actions in the shortest split.
+        let compactQuick = h < 290 || (h < 360 && (!entries.isEmpty || !status.string.isEmpty))
+        let quickHeader: CGFloat = compactQuick ? 0 : tight ? 22 : 26
+        let quickRow: CGFloat = tight ? 28 : 32
+        let quickHeight: CGFloat = quickBar.isHidden ? 0 : quickHeader + quickRow + (short ? 6 : tight ? 8 : 12)
+        let minimumTranscript = min(88, max(40, floor(h * (dictation.isActive ? 0.17 : 0.20))))
+        let minimumStatus: CGFloat = busy || !status.string.isEmpty ? 19 + spacing : 0
         if paused {
-            bottom -= 52
-            pausedBar.frame = NSRect(x: edge, y: bottom, width: width, height: 52)
-            pausedTitle.frame = NSRect(x: 12, y: 17, width: width - 185, height: 20)
-            endTask.frame = NSRect(x: width - 171, y: 12, width: 69, height: 28)
-            resume.frame = NSRect(x: width - 96, y: 12, width: 85, height: 28)
+            bottom -= actionHeight
+            pausedBar.frame = NSRect(x: edge, y: bottom, width: width, height: actionHeight)
+            pausedTitle.frame = NSRect(x: 12, y: actionY + 5, width: width - 185, height: 20)
+            endTask.frame = NSRect(x: width - 171, y: actionY, width: 69, height: 28)
+            resume.frame = NSRect(x: width - 96, y: actionY, width: 85, height: 28)
         } else if reviewing {
-            bottom -= 52
-            review.frame = NSRect(x: edge, y: bottom, width: width, height: 52)
-            reviewTitle.frame = NSRect(x: 11, y: 17, width: width - 185, height: 20)
-            discard.frame = NSRect(x: width - 169, y: 12, width: 69, height: 28)
-            apply.frame = NSRect(x: width - 92, y: 12, width: 81, height: 28)
+            bottom -= actionHeight
+            review.frame = NSRect(x: edge, y: bottom, width: width, height: actionHeight)
+            reviewTitle.frame = NSRect(x: 11, y: actionY + 5, width: width - 185, height: 20)
+            discard.frame = NSRect(x: width - 169, y: actionY, width: 69, height: 28)
+            apply.frame = NSRect(x: width - 92, y: actionY, width: 81, height: 28)
         } else {
             let textWidth = width - 32
             let required = ChatStyle.measure(input, width: textWidth).height
             let speaking = dictation.isActive
-            let draftMinimum: CGFloat = speaking ? 20 : tight ? 37 : 54
-            let shown = inputScroll.isHidden ? 0 : min(max(draftMinimum, required), min(155, floor(h * (speaking ? 0.16 : 0.23))))
+            let draftMinimum: CGFloat = speaking ? 20 : short ? 22 : tight ? 37 : 54
             let speechHeight = liveScroll.isHidden ? 0 : ChatStyle.measure(liveSpeech, width: textWidth).height
             let speechShown = min(speechHeight, min(115, floor(h * 0.2)))
-            let gap: CGFloat = shown > 0 && speechShown > 0 ? 6 : 0
+            let gap: CGFloat = !inputScroll.isHidden && speechShown > 0 ? 6 : 0
             let languageWidth: CGFloat = width < 380 ? 50 : 56
             let hasModel = !modelPicker.isHidden
             let agentWidth: CGFloat = multiAgent.isHidden ? 0 : (width < 368 ? 32 : 112)
-            let oneRowWidth: CGFloat = hasModel ? (effortPicker.isHidden ? 496 : 594) : 318
+            let oneRowWidth: CGFloat = hasModel ? (effortPicker.isHidden ? 496 : 594) : short ? 294 : 318
             let twoRows = !speaking && width < oneRowWidth + agentWidth + languageWidth
             let rowGap: CGFloat = twoRows ? 32 : 0
-            let height = shown + gap + speechShown + 58 + rowGap
+            let fixed = gap + speechShown + (short ? 52 : 58) + rowGap
+            let draftBudget = bottom - fixed - header - spacing - quickHeight - minimumStatus - minimumTranscript
+            let limit = min(155, floor(h * (speaking ? 0.16 : 0.23)), max(20, draftBudget))
+            let shown = inputScroll.isHidden ? 0 : min(max(draftMinimum, required), limit)
+            let height = shown + fixed
             bottom -= height
             composer.frame = NSRect(x: edge, y: bottom, width: width, height: height)
-            hint.frame = NSRect(x: 14, y: 12, width: textWidth, height: 20)
-            inputScroll.frame = NSRect(x: 16, y: 12, width: textWidth, height: shown)
+            let padding: CGFloat = short ? 8 : 12
+            hint.frame = NSRect(x: 14, y: padding, width: textWidth, height: 20)
+            let inputAtEnd = input.bounds.height - inputScroll.contentView.bounds.maxY < 4
+            inputScroll.frame = NSRect(x: 16, y: padding, width: textWidth, height: shown)
             input.setFrameSize(NSSize(width: textWidth, height: max(required, shown)))
+            if inputAtEnd && required > shown && !inputScroll.isHidden { input.scrollToEndOfDocument(nil) }
             if !liveScroll.isHidden {
                 // Continue following new words only if the user was already
                 // at the end. A partial or Stop must not interrupt a review.
                 let visible = liveScroll.contentView.bounds
                 let atEnd = liveSpeech.bounds.height - visible.maxY < 4
-                liveScroll.frame = NSRect(x: 16, y: 12 + shown + gap, width: textWidth, height: speechShown)
+                liveScroll.frame = NSRect(x: 16, y: padding + shown + gap, width: textWidth, height: speechShown)
                 liveSpeech.setFrameSize(NSSize(width: textWidth, height: speechHeight))
                 if atEnd { liveSpeech.scrollToEndOfDocument(nil) }
                 else { liveScroll.contentView.scroll(to: visible.origin) }
@@ -1090,10 +1134,9 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         }
         if !quickBar.isHidden {
             let gap: CGFloat = width < 420 ? 6 : 8
-            let row: CGFloat = tight ? 28 : 32
-            let y: CGFloat = tight ? 22 : 26
-            bottom -= row + y + (tight ? 8 : 12)
-            quickBar.frame = NSRect(x: edge, y: bottom, width: width, height: y + row)
+            bottom -= quickHeight
+            quickBar.frame = NSRect(x: edge, y: bottom, width: width, height: quickHeader + quickRow)
+            for note in [quickIcon, selectedText, quickNote] as [NSView] { note.isHidden = compactQuick }
             quickIcon.frame = NSRect(x: 1, y: 0, width: 18, height: 18)
             let note: CGFloat = width < 420 ? 94 : 211
             selectedText.frame = NSRect(x: 22, y: 1, width: width - 29 - note, height: 17)
@@ -1102,7 +1145,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             let step = (width + gap) / CGFloat(quickButtons.count)
             for (i, button) in quickButtons.enumerated() {
                 let x = floor(CGFloat(i) * step)
-                button.frame = NSRect(x: x, y: y, width: floor(CGFloat(i + 1) * step) - x - gap, height: row)
+                button.frame = NSRect(x: x, y: quickHeader, width: floor(CGFloat(i + 1) * step) - x - gap, height: quickRow)
             }
         }
         statusScroll.isHidden = status.string.isEmpty
@@ -1110,38 +1153,47 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             let offset: CGFloat = busy ? 22 : 0
             let textWidth = width - 9 - offset
             let required = ChatStyle.measure(status, width: textWidth).height
-            let shown = max(19, min(required, floor(min(118, h * 0.18))))
-            bottom -= shown + 9
+            let budget = bottom - header - minimumTranscript - 2 * spacing
+            let shown = short && !busy && budget < 30 ? 16 : max(19, min(required, floor(min(118, h * 0.18)), budget))
+            bottom -= shown + spacing
             statusScroll.frame = NSRect(x: edge + 4 + offset, y: bottom, width: textWidth, height: shown)
             status.setFrameSize(NSSize(width: textWidth, height: max(required, shown)))
             progress.frame = NSRect(x: edge + 4, y: bottom, width: 16, height: 16)
         }
         let atEnd = transcript.bounds.height - messages.contentView.bounds.maxY < 5
-        messages.frame = NSRect(x: 0, y: header, width: w, height: max(20, bottom - header - 9))
+        messages.frame = NSRect(x: 0, y: header, width: w, height: max(20, bottom - header - spacing))
         let viewport = messages.contentSize
         var y: CGFloat = 10
         if !welcome.isHidden {
             let selected = selectionLength > 0
             let compact = viewport.height < 310
-            let row: CGFloat = compact ? 35 : 45
-            let welcomeWidth = min(414, viewport.width - 2 * edge - (w < 420 ? 6 : 24))
+            let inline = compact && (viewport.height < 184 || (short && width >= 460))
+            let welcomeWidth = inline ? min(560, viewport.width - 2 * edge)
+                                      : min(414, viewport.width - 2 * edge - (w < 420 ? 6 : 24))
+            let row: CGFloat = inline ? 31 : compact ? 35 : 45
             let gap: CGFloat = compact ? 6 : 9
-            let start: CGFloat = compact ? 45 : 135
-            let height = selected ? (compact ? 62 : 118) : start + 3 * row + 2 * gap
+            greeting.isHidden = !selected && viewport.height < 84
+            subtitle.isHidden = compact && (!selected || viewport.height < 80)
+            let start: CGFloat = greeting.isHidden ? 0 : inline ? 37 : compact ? 45 : 135
+            let height = selected ? (subtitle.isHidden ? 34 : compact ? 62 : 118)
+                                  : start + (inline ? row : 3 * row + 2 * gap)
             welcome.frame = NSRect(x: floor((viewport.width - welcomeWidth) / 2),
-                                   y: max(9, floor((viewport.height - height) * 0.44)), width: welcomeWidth, height: height)
+                                   y: max(inline ? 0 : 9, floor((viewport.height - height) * 0.44)),
+                                   width: welcomeWidth, height: height)
             logo.isHidden = compact
             logo.frame = NSRect(x: floor((welcomeWidth - 46) / 2), y: 0, width: 46, height: 46)
-            greeting.font = .systemFont(ofSize: compact ? 19 : 24, weight: .semibold)
+            greeting.font = .systemFont(ofSize: inline ? 17 : compact ? 19 : 24, weight: .semibold)
             greeting.frame = NSRect(x: 0, y: compact ? 3 : 59, width: welcomeWidth, height: 31)
-            subtitle.isHidden = compact && !selected
             subtitle.frame = NSRect(x: 0, y: compact ? 36 : 94, width: welcomeWidth, height: 20)
+            let itemWidth = inline ? floor((welcomeWidth - 2 * gap) / 3) : welcomeWidth
             for (i, item) in starters.enumerated() {
-                item.frame = NSRect(x: 0, y: start + CGFloat(i) * (row + gap), width: welcomeWidth, height: row)
+                item.frame = NSRect(x: inline ? CGFloat(i) * (itemWidth + gap) : 0,
+                                    y: inline ? start : start + CGFloat(i) * (row + gap),
+                                    width: itemWidth, height: row)
             }
-            y = welcome.frame.maxY + 8
+            y = welcome.frame.maxY + (inline ? 0 : 8)
         } else {
-            for entry in entries { y = entry.place(x: edge, y: y, width: viewport.width - 2 * edge) }
+            for entry in entries { y = entry.place(x: edge, y: y, width: viewport.width - 2 * edge, compact: short) }
             if let selectionReview {
                 y = selectionReview.place(x: edge, y: y, width: viewport.width - 2 * edge, viewport: viewport.height)
             }

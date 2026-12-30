@@ -3,6 +3,89 @@ import PDFKit
 
 enum WritingLocation { case source, pdf, project, data }
 
+// Keep the PDF view in place when chat opens. The horizontal divider lives
+// inside the preview column and never participates in the editor width split.
+private final class PreviewSplit: NSSplitView, NSSplitViewDelegate {
+    let preview = NSView()
+    private let assistant = NSView()
+    private var fraction: CGFloat = 0.52
+    private var resizing = false
+    private var preference = ""
+
+    override var dividerThickness: CGFloat { 9 }
+    override func drawDivider(in rect: NSRect) {
+        NSColor(srgbRed: 0.93, green: 0.95, blue: 0.96, alpha: 1).setFill()
+        rect.fill()
+        NSColor(srgbRed: 0.55, green: 0.63, blue: 0.69, alpha: 1).setFill()
+        NSBezierPath(roundedRect: NSRect(x: floor(rect.midX) - 18, y: rect.midY - 1.5,
+                                         width: 36, height: 3), xRadius: 1.5, yRadius: 1.5).fill()
+    }
+
+    func configure(in parent: NSView, preference: String) {
+        self.preference = preference
+        let saved = UserDefaults.standard.double(forKey: preference)
+        if saved > 0 && saved < 1 { fraction = saved }
+        isVertical = false
+        dividerStyle = .thin
+        frame = parent.bounds
+        autoresizingMask = [.width, .height]
+        parent.addSubview(self)
+        preview.frame = bounds
+        addArrangedSubview(preview)
+        delegate = self
+    }
+
+    private var available: CGFloat { max(0, bounds.height - dividerThickness) }
+    private var upperLimit: CGFloat { max(0, available - min(290, max(256, available - 132))) }
+    private var lowerLimit: CGFloat { min(155, upperLimit) }
+
+    func show(_ panel: NSView?) {
+        resizing = true
+        defer { resizing = false }
+        assistant.subviews.forEach { $0.removeFromSuperview() }
+        if let panel {
+            if assistant.superview == nil {
+                assistant.frame = bounds
+                addArrangedSubview(assistant)
+            }
+            arrange()
+            panel.frame = assistant.bounds
+            panel.autoresizingMask = [.width, .height]
+            assistant.addSubview(panel)
+            panel.isHidden = false
+        } else {
+            assistant.removeFromSuperview()
+            arrange()
+        }
+        needsDisplay = true
+    }
+
+    private func arrange() {
+        guard assistant.superview != nil else { preview.frame = bounds; return }
+        let top = min(upperLimit, max(lowerLimit, round(available * fraction)))
+        preview.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
+        assistant.frame = NSRect(x: 0, y: top + dividerThickness, width: bounds.width, height: available - top)
+    }
+
+    func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
+        let wasResizing = resizing
+        resizing = true
+        arrange()
+        resizing = wasResizing
+    }
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat,
+                   ofSubviewAt index: Int) -> CGFloat { max(lowerLimit, proposed) }
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat,
+                   ofSubviewAt index: Int) -> CGFloat { min(upperLimit, proposed) }
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        guard !resizing, !inLiveResize, assistant.superview != nil, available > 0,
+              upperLimit > lowerLimit, preview.frame.height >= lowerLimit, preview.frame.height <= upperLimit,
+              abs(preview.frame.height + assistant.frame.height - available) < 1 else { return }
+        fraction = preview.frame.height / available
+        UserDefaults.standard.set(Double(fraction), forKey: preference)
+    }
+}
+
 final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDelegate, NSSplitViewDelegate {
     var onFile: ((String) -> Void)?
     var onNavigate: ((Bool) -> Void)?
@@ -30,7 +113,8 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         fitSourceTools()
     }
     var onHistoryFind: (() -> Bool)?
-    private(set) var assistantContainer = NSView()
+    private let previewSplit = PreviewSplit()
+    private var sourceHeader: NSStackView!
     private(set) var assistantVisible = false
     private var syncButton: NSButton!
     private var historyButton: NSButton!
@@ -123,7 +207,7 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         // just double-clicks inside a page, leaving scroll, select, copy and links native.
         doubleClick = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             guard let self, event.window === self.window, event.clickCount == 2,
-                  !self.assistantVisible, !self.pdf.isHiddenOrHasHiddenAncestor,
+                  !self.pdf.isHiddenOrHasHiddenAncestor,
                   self.reverse(at: event.locationInWindow) else { return event }
             return nil
         }
@@ -198,7 +282,6 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
     private func configure(_ content: NSView) {
         let left = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 600))
         let right = NSView(frame: left.frame)
-        assistantContainer = right
         let scroll = NSScrollView(frame: left.frame)
         source.install(in: scroll)
         editor.delegate = self
@@ -216,16 +299,20 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
         assistantButton = icon("sparkles", "Project chat and selection tools (⌥⌘A)", #selector(openAssistant(_:)), title: "AI")
         assistantButton.contentTintColor = Self.teal
         assistantButton.setAccessibilityLabel("AI writing assistant")
-        let sourceHeader = row([
+        sourceHeader = row([
             sourceFolder, files, libraryButton,
             icon("list.bullet.indent", "Outline and manuscript search (⌥⌘O)", #selector(outline(_:))),
             icon("magnifyingglass", "Find in source (⌘F)", #selector(findInSource(_:))),
             historyButton, assistantButton, syncButton
         ])
         refreshLibraryAction()
-        sourceHeader.spacing = 5
+        for view in sourceHeader.arrangedSubviews {
+            sourceHeader.setVisibilityPriority(.mustHold, for: view)
+            if view !== files { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
+        }
         fill(left, [sourceHeader, line(), scroll])
-        configurePreview(right)
+        previewSplit.configure(in: right, preference: key + ".previewFraction")
+        configurePreview(previewSplit.preview)
         split.isVertical = true
         split.dividerStyle = .thin
         split.delegate = self
@@ -249,30 +336,25 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
             button.title = title
             button.imagePosition = show ? .imageLeading : .imageOnly
         }
-        adapt(syncButton, "Show in PDF", width >= 555)
-        adapt(historyButton, "History", width >= 426)
-        adapt(libraryButton, libraryActionTitle.replacingOccurrences(of: "…", with: ""), width >= 655)
+        // Leave space for the file name and separate navigation from writing
+        // actions. At narrow widths keep all controls, shortening labels first.
+        let gap: CGFloat = width < 430 ? 9 : width < 560 ? 12 : 16
+        if sourceHeader.spacing != gap {
+            sourceHeader.spacing = gap
+            sourceHeader.setCustomSpacing(gap + 5, after: files)
+        }
+        adapt(syncButton, "Show in PDF", width >= 615)
+        adapt(historyButton, "History", width >= 475)
+        adapt(libraryButton, libraryActionTitle.replacingOccurrences(of: "…", with: ""), width >= 730)
     }
 
     func showAssistant(_ panel: NSView?) {
         assistantVisible = panel != nil
         assistantButton.state = assistantVisible ? .on : .off
-        for child in assistantContainer.subviews { child.isHidden = assistantVisible }
-        emptyPreview.isHidden = assistantVisible || (pdf.document?.pageCount ?? 0) > 0
-        if let panel {
-            panel.translatesAutoresizingMaskIntoConstraints = false
-            assistantContainer.addSubview(panel)
-            panel.isHidden = false
-            NSLayoutConstraint.activate([
-                panel.leadingAnchor.constraint(equalTo: assistantContainer.leadingAnchor),
-                panel.trailingAnchor.constraint(equalTo: assistantContainer.trailingAnchor),
-                panel.topAnchor.constraint(equalTo: assistantContainer.topAnchor),
-                panel.bottomAnchor.constraint(equalTo: assistantContainer.bottomAnchor)
-            ])
-        } else {
-            updatePreview()
-            window?.makeFirstResponder(editor)
-        }
+        previewSplit.show(panel)
+        window?.contentView?.layoutSubtreeIfNeeded()
+        updatePreview()
+        if !assistantVisible { window?.makeFirstResponder(editor) }
     }
 
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat,
@@ -528,7 +610,7 @@ extension WritingWindow {
         let count = pdf.document?.pageCount ?? 0
         let index = pdf.currentPage.flatMap { pdf.document?.index(for: $0) } ?? NSNotFound
         let current = index < count ? index + 1 : 0
-        emptyPreview.isHidden = assistantVisible || count != 0
+        emptyPreview.isHidden = count != 0
         // Finder can locate an existing final PDF even while PDFKit has no preview.
         for case let control as NSControl in pageControls.arrangedSubviews where control !== pdfFolder {
             control.isEnabled = count > 0

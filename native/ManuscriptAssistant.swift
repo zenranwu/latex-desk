@@ -35,6 +35,9 @@ final class ManuscriptAssistant: NSView, NSTextViewDelegate {
     private let sending = NSTextField(labelWithString: "")
     private let status = NSTextField(wrappingLabelWithString: "")
     private let empty = NSStackView()
+    private let stack = NSStackView()
+    private var promptMinimum: NSLayoutConstraint!
+    private var placeholderTop: NSLayoutConstraint!
     private var outputPane: NSScrollView!
     private var diffPane: NSScrollView!
     private static let accent = NSColor(srgbRed: 0.04, green: 0.456, blue: 0.293, alpha: 1)
@@ -151,18 +154,37 @@ final class ManuscriptAssistant: NSView, NSTextViewDelegate {
         pane.documentView = text
         return pane
     }
+    // The horizontal PDF divider can leave only 256 points for these tools.
+    // Keep both text panes scrollable and all actions on screen.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard promptMinimum != nil else { return }
+        let short = newSize.height < 380
+        let spacing: CGFloat = newSize.height < 290 ? 3 : short ? 6 : 9
+        guard stack.spacing != spacing else { return }
+        stack.spacing = spacing
+        stack.edgeInsets = NSEdgeInsets(top: short ? spacing + 1 : 10, left: 0,
+                                        bottom: short ? spacing + 1 : 12, right: 0)
+        promptMinimum.constant = short ? 42 : 50
+        placeholderTop.constant = short ? 4 : 10
+        for text in [input, proposal, comparison] {
+            text.textContainerInset = NSSize(width: 8, height: placeholderTop.constant)
+        }
+        empty.spacing = short ? 2 : 8
+        status.maximumNumberOfLines = short ? 2 : 3
+    }
     private func setup() {
-        let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 9
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 12, right: 0)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
         func add(_ view: NSView) {
             stack.addArrangedSubview(view)
@@ -170,7 +192,7 @@ final class ManuscriptAssistant: NSView, NSTextViewDelegate {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         let close = NSButton()
-        style(close, "", #selector(dismiss), icon: "xmark", hint: "Back to PDF")
+        style(close, "", #selector(dismiss), icon: "xmark", hint: "Close writing assistant")
         style(engine, "Codex", #selector(configure), icon: "gearshape", hint: "AI writing settings")
         let mark = NSImageView()
         mark.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
@@ -202,15 +224,17 @@ final class ManuscriptAssistant: NSView, NSTextViewDelegate {
         placeholder.font = input.font
         placeholder.translatesAutoresizingMaskIntoConstraints = false
         prompt.addSubview(placeholder)
+        placeholderTop = placeholder.topAnchor.constraint(equalTo: prompt.topAnchor, constant: 10)
         NSLayoutConstraint.activate([
             placeholder.leadingAnchor.constraint(equalTo: prompt.leadingAnchor, constant: 13),
-            placeholder.topAnchor.constraint(equalTo: prompt.topAnchor, constant: 10),
+            placeholderTop,
             placeholder.trailingAnchor.constraint(lessThanOrEqualTo: prompt.trailingAnchor, constant: -5)
         ])
         let preferred = prompt.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.14)
         preferred.priority = .init(604)
+        promptMinimum = prompt.heightAnchor.constraint(greaterThanOrEqualToConstant: 50)
         NSLayoutConstraint.activate([
-            prompt.heightAnchor.constraint(greaterThanOrEqualToConstant: 50),
+            promptMinimum,
             prompt.heightAnchor.constraint(lessThanOrEqualToConstant: 150), preferred
         ])
         progress.style = .spinning
@@ -226,7 +250,7 @@ final class ManuscriptAssistant: NSView, NSTextViewDelegate {
         add(row([mode, NSView(), copy]))
         let area = NSView()
         add(area)
-        area.heightAnchor.constraint(greaterThanOrEqualToConstant: 71).isActive = true
+        area.heightAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
         outputPane = framed(proposal, name: "Suggested LaTeX", mono: true)
         proposal.delegate = self
         diffPane = framed(comparison, name: "Changes to review", mono: true)

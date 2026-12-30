@@ -37,6 +37,10 @@ final class ProjectBrowser: NSWindow {
     let sidebar = NSStackView()
     let trash = LibraryButton()
     let tagActions = NSButton()
+    let upButton = NSButton()
+    var folderRows: [URL] = []
+    var folderCounts: [URL: Int] = [:]
+    var dragProject: (token: String, root: String, project: String)?
     var indices: [Int] = []
     var indexReady = false
     var revealRoot: String?
@@ -61,6 +65,11 @@ final class ProjectBrowser: NSWindow {
         }
         if flags.isEmpty, event.keyCode == 36, firstResponder is NSTableView {
             openSelection?()
+            return true
+        }
+        if flags.intersection([.command, .shift, .option, .control]) == .command,
+           event.keyCode == 126, folder != nil, firstResponder is NSTableView {
+            upButton.performClick(nil)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -134,7 +143,8 @@ extension DeskApp: NSSearchFieldDelegate, NSMenuDelegate {
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let tag = browser.tagActions
         iconButton(tag, "ellipsis.circle", "Manage tag", #selector(editTagMenu(_:)))
-        let heading = NSStackView(views: [title, tag, NSView()])
+        iconButton(browser.upButton, "chevron.left.circle", "Up one folder (⌘↑)", #selector(goUpInLibrary))
+        let heading = NSStackView(views: [browser.upButton, title, tag, NSView()])
         heading.spacing = 10
 
         let search = browser.search
@@ -218,6 +228,10 @@ extension DeskApp: NSSearchFieldDelegate, NSMenuDelegate {
         table.dataSource = self
         table.target = self
         table.action = #selector(openRecent)
+        table.registerForDraggedTypes([Self.projectDragType])
+        table.setDraggingSourceOperationMask(.move, forLocal: true)
+        table.setDraggingSourceOperationMask([], forLocal: false)
+        table.draggingDestinationFeedbackStyle = .regular
         table.setAccessibilityLabel("Project Library")
         let menu = NSMenu()
         menu.delegate = self

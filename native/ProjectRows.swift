@@ -104,6 +104,56 @@ final class LibraryHeader: NSView {
     }
 }
 
+private final class LibraryFolderRow: NSTableCellView {
+    private let icon = NSImageView()
+    private let title = NSTextField(labelWithString: "")
+    private let count = NSTextField(labelWithString: "")
+    private let arrow = NSImageView()
+    private let rule = NSView()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        identifier = .init("LibraryFolderRow")
+        wantsLayer = true
+        for view in [icon, title, count, arrow, rule] { addSubview(view) }
+        icon.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Folder")
+        icon.symbolConfiguration = .init(pointSize: 16, weight: .regular)
+        icon.contentTintColor = Ink.accent
+        arrow.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        arrow.contentTintColor = Ink.secondary
+        title.font = .systemFont(ofSize: 14.5, weight: .medium)
+        title.lineBreakMode = .byTruncatingMiddle
+        title.textColor = Ink.ink
+        count.textColor = Ink.secondary
+        count.font = .systemFont(ofSize: 13)
+        rule.wantsLayer = true
+        rule.layer?.backgroundColor = Ink.line.cgColor
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseEntered(with event: NSEvent) { layer?.backgroundColor = Ink.selected.cgColor }
+    override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
+
+    func show(_ url: URL, projects: Int) {
+        layer?.backgroundColor = nil
+        title.stringValue = url.lastPathComponent
+        count.stringValue = projects == 1 ? "1 project" : "\(projects) projects"
+        toolTip = "Open \(url.lastPathComponent) or drag a project here to move it."
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width, x = ProjectColumns(width).modified
+        let y = floor(bounds.midY - 10)
+        icon.frame = NSRect(x: 6, y: y, width: 24, height: 20)
+        title.frame = NSRect(x: 43, y: y, width: max(0, x - 55), height: 20)
+        count.frame = NSRect(x: x, y: y + 1, width: max(0, width - x - 40), height: 18)
+        arrow.frame = NSRect(x: width - 31, y: y, width: 20, height: 20)
+        rule.frame = NSRect(x: 0, y: isFlipped ? bounds.height - 1 : 0, width: width, height: 1)
+    }
+}
+
 private final class LibraryRow: NSTableCellView {
     let star = NSButton()
     let title = NSTextField(labelWithString: "")
@@ -267,17 +317,44 @@ extension DeskApp {
     func reloadProjects(refreshNav: Bool = true) {
         guard let b = window as? ProjectBrowser else { return }
         let available = recents.filter { $0["inLibrary"] as? Bool == true && $0["trashed"] as? Bool != true }
+        let base = libraryRoot
+        if let root = b.revealRoot,
+           let project = available.first(where: { $0["root"] as? String == root })?["project"] as? String {
+            let parent = URL(fileURLWithPath: project, isDirectory: true).deletingLastPathComponent()
+            b.folder = parent.path.hasPrefix(base.path + "/") ? parent : nil
+        }
         if let group = b.group, !available.contains(where: { $0["group"] as? String ?? "" == group }) { b.group = nil }
         if refreshNav { refreshSidebar(b, rows: available) }
         let search = b.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let trash = b.section == .trash
         let query = search.split(whereSeparator: \.isWhitespace)
+        // Search and collections span subfolders. The ordinary browser lists
+        // one level at a time and keeps the folder rows ahead of sorted papers.
+        b.folderRows = []
+        b.folderCounts = [:]
+        let directory = b.folder ?? base
+        if b.indexReady, b.libraryIssue == nil, b.section == .all, b.group == nil, query.isEmpty,
+           let tree = try? libraryTree() {
+            let parts = Array(directory.pathComponents.dropFirst(base.pathComponents.count))
+            if let names = try? tree.organizationFolders(parts) {
+                for name in orderedLibraryFolders(names, in: parts) {
+                    let url = tree.url(parts + [name])
+                    b.folderRows.append(url)
+                    b.folderCounts[url] = tree.count(parts + [name])
+                }
+            }
+        }
+        let children = Set(b.folderRows.map(\.lastPathComponent))
         b.indices = recents.indices.filter { n in
             let row = recents[n]
             guard row["inLibrary"] as? Bool == true, (row["trashed"] as? Bool == true) == trash,
                   let root = row["root"] as? String else { return false }
             if b.section == .favorites && row["favorite"] as? Bool != true { return false }
             if let folder = b.folder, !root.hasPrefix(folder.path + "/") { return false }
+            if !children.isEmpty, let project = row["project"] as? String,
+               project.hasPrefix(directory.path + "/"),
+               let child = project.dropFirst(directory.path.count + 1).split(separator: "/", maxSplits: 1).first,
+               children.contains(String(child)) { return false }
             let group = row["group"] as? String ?? ""
             if let tag = b.group, group != tag { return false }
             let name = row["name"] as? String ?? ""
@@ -299,11 +376,12 @@ extension DeskApp {
         }
         if let tag = b.group { title = tag.isEmpty ? "Untagged" : tag }
         b.titleLabel.stringValue = title
+        b.upButton.isHidden = b.folder == nil
         b.search.placeholderString = "Search in " + (title == "All projects" ? "all projects" : title) + "…"
         b.tagActions.isHidden = b.group?.isEmpty != false
         b.importButton.isHidden = trash
         b.newButton.isHidden = trash
-        b.empty.isHidden = !b.indices.isEmpty
+        b.empty.isHidden = !b.indices.isEmpty || !b.folderRows.isEmpty
         let initial = available.isEmpty && !trash && b.section == .all && b.folder == nil && search.isEmpty
         b.emptyIcon.image = NSImage(systemSymbolName: !search.isEmpty ? "magnifyingglass" : trash ? "trash" :
             b.section == .favorites ? "star" : "folder", accessibilityDescription: nil)
@@ -330,12 +408,29 @@ extension DeskApp {
         table.reloadData()
     }
 
-    func recentIndex(_ row: Int) -> Int {
-        guard let b = window as? ProjectBrowser, b.indices.indices.contains(row) else { return -1 }
-        return b.indices[row]
+    @objc func goUpInLibrary() {
+        guard let folder = (window as? ProjectBrowser)?.folder else { return }
+        let parent = folder.deletingLastPathComponent()
+        navigate(folder: parent.path.hasPrefix(libraryRoot.path + "/") ? parent : nil)
     }
-    func numberOfRows(in tableView: NSTableView) -> Int { (window as? ProjectBrowser)?.indices.count ?? 0 }
+
+    func recentIndex(_ row: Int) -> Int {
+        guard let b = window as? ProjectBrowser, row >= b.folderRows.count,
+              b.indices.indices.contains(row - b.folderRows.count) else { return -1 }
+        return b.indices[row - b.folderRows.count]
+    }
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        guard let b = window as? ProjectBrowser else { return 0 }
+        return b.folderRows.count + b.indices.count
+    }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        if let b = window as? ProjectBrowser, b.folderRows.indices.contains(row) {
+            let url = b.folderRows[row]
+            let cell = table.makeView(withIdentifier: .init("LibraryFolderRow"), owner: self) as? LibraryFolderRow
+                ?? LibraryFolderRow(frame: .zero)
+            cell.show(url, projects: b.folderCounts[url] ?? 0)
+            return cell
+        }
         let index = recentIndex(row)
         guard recents.indices.contains(index) else { return nil }
         let cell = table.makeView(withIdentifier: .init("LibraryRow"), owner: self) as? LibraryRow ?? LibraryRow(frame: .zero)
@@ -347,6 +442,10 @@ extension DeskApp {
         openRow(table.clickedRow)
     }
     func openRow(_ row: Int) {
+        if !busy, let b = window as? ProjectBrowser, b.folderRows.indices.contains(row) {
+            navigate(folder: b.folderRows[row])
+            return
+        }
         let index = recentIndex(row)
         guard !busy, recents.indices.contains(index), recents[index]["trashed"] as? Bool != true else { return }
         openLibraryItem(recents[index])

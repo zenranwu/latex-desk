@@ -5,6 +5,34 @@ private final class ProbeApp: NSApplication {
     override var isActive: Bool { true }
 }
 
+// Exercise the AppKit delegates without sending a drag to the user's desktop.
+private final class LibraryDrag: NSObject, NSDraggingInfo {
+    let draggingSource: Any?
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    var draggingLocation: NSPoint
+    var draggingDestinationWindow: NSWindow? { (draggingSource as? NSView)?.window }
+    let draggingSourceOperationMask = NSDragOperation.move
+    let draggingSequenceNumber = 1
+    let draggedImageLocation = NSPoint.zero
+    var draggedImage: NSImage? { nil }
+    var draggingFormation = NSDraggingFormation.none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight = NSSpringLoadingHighlight.none
+    init(_ source: NSView, _ token: String, at point: NSPoint) {
+        draggingSource = source
+        draggingLocation = point
+        super.init()
+        draggingPasteboard.setString(token, forType: DeskApp.projectDragType)
+    }
+    deinit { draggingPasteboard.releaseGlobally() }
+    func resetSpringLoading() {}
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?,
+        classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+        using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
 @main enum LibraryProbe {
     static func check(_ ok: Bool, _ step: String) {
         if !ok {
@@ -32,18 +60,22 @@ private final class ProbeApp: NSApplication {
         let main = library + "/Transport/main.tex"
         let supplement = library + "/Transport/supplement.tex"
         let optics = library + "/Optics/main.tex"
+        let rootFolders = [library + "/2026", library + "/Drafts"]
         let target = library + "/2026/Papers"
         let moved = target + "/Transport"
         let movedMain = moved + "/main.tex"
         let movedSupplement = moved + "/supplement.tex"
         let nextLibrary = root + "/New Library"
+        let nextFolders = rootFolders.map { nextLibrary + $0.dropFirst(library.count) }
+        let finalTarget = nextLibrary + "/2026/Papers"
         let finalMain = nextLibrary + "/2026/Papers/Transport/main.tex"
         let finalSupplement = nextLibrary + "/2026/Papers/Transport/supplement.tex"
         let restoredOptics = nextLibrary + "/Optics/main.tex"
         let external = root + "/External/main.tex"
         let fm = FileManager.default
         let externalData = try Data(contentsOf: URL(fileURLWithPath: external))
-        try fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: target + "/Archive", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: library + "/Drafts", withIntermediateDirectories: true)
         try fm.createDirectory(atPath: nextLibrary, withIntermediateDirectories: true)
 
         let app = ProbeApp.shared
@@ -87,13 +119,44 @@ private final class ProbeApp: NSApplication {
         func roots() -> [String] {
             browser.indices.compactMap { desk.recents.indices.contains($0) ? desk.recents[$0]["root"] as? String : nil }
         }
-        func expect(_ label: String, _ expected: [String]) {
+        func expect(_ label: String, _ expected: [String], folders: [String] = []) {
             wait(label) {
-                !desk.busy && desk.table.numberOfRows == expected.count && Set(roots()) == Set(expected)
+                !desk.busy && desk.table.numberOfRows == folders.count + expected.count &&
+                    browser.folderRows.count == folders.count && Set(browser.folderRows.map(\.path)) == Set(folders) &&
+                    browser.indices.count == expected.count && Set(roots()) == Set(expected)
             }
+            check(browser.empty.isHidden == (!expected.isEmpty || !folders.isEmpty), label + " empty state")
+            check(browser.upButton.isHidden == (browser.folder == nil), label + " parent navigation")
+            for row in browser.folderRows.indices {
+                check(desk.recentIndex(row) == -1 && desk.projectDragItem(forRow: row) == nil,
+                      label + " folder cannot target a manuscript")
+            }
+            for (offset, index) in browser.indices.enumerated() {
+                check(desk.recentIndex(browser.folderRows.count + offset) == index, label + " project row offset")
+            }
+        }
+        func projectRow(_ path: String) -> Int {
+            let position = roots().firstIndex(of: path)
+            check(position != nil, "Project missing from the current table")
+            return browser.folderRows.count + position!
+        }
+        func enter(_ path: String) {
+            let index = browser.folderRows.firstIndex { $0.path == path }
+            check(index != nil, "Expected a navigable directory")
+            desk.openRow(index!)
+            check(browser.folder?.path == path, "Open folder in the same browser")
+        }
+        func sidebar() -> [LibraryButton] {
+            browser.sidebar.arrangedSubviews.compactMap { $0 as? LibraryButton }
+        }
+        func side(_ title: String) -> LibraryButton {
+            let result = sidebar().first { $0.title == title }
+            check(result != nil, "Missing sidebar item " + title)
+            return result!
         }
         func filter(_ section: LibrarySection = .all, tag: String? = nil, folder: String? = nil, query: String = "") {
             browser.section = section
+            browser.revealRoot = nil
             browser.group = tag
             browser.folder = folder.map { URL(fileURLWithPath: $0, isDirectory: true) }
             browser.search.stringValue = query
@@ -160,10 +223,40 @@ private final class ProbeApp: NSApplication {
             wait(step + " dismissal") { browser.attachedSheet == nil }
         }
         desk.importArchives([URL(fileURLWithPath: root + "/Overleaf.zip")], into: desk.libraryRoot)
-        expect("batch import", [main, supplement, optics])
+        let imported = [main, supplement, optics]
+        expect("batch import", imported, folders: rootFolders)
         check(desk.documents.isEmpty, "Import should not open papers")
+        check(browser.sidebar.enclosingScrollView?.hasVerticalScroller == false, "Hide sidebar scroll indicator")
+        check(side("Papers").projectDropURL?.path == target && side("Favorites").projectDropURL == nil &&
+              side("All projects").projectDropURL?.path == library,
+              "Only navigable directories accept project drops")
+        desk.table.selectRowIndexes([0], byExtendingSelection: false)
+        check(desk.selectedProject(nil) == nil, "Selecting a folder must not target the first manuscript")
+        enter(library + "/2026")
+        expect("year", [], folders: [target])
+        enter(target)
+        expect("papers", [], folders: [target + "/Archive"])
+        enter(target + "/Archive")
+        expect("empty leaf", [])
+        browser.upButton.performClick(nil)
+        expect("up from archive", [], folders: [target + "/Archive"])
+        desk.goUpInLibrary()
+        expect("up from papers", [], folders: [target])
+        desk.goUpInLibrary()
+        expect("back at root", imported, folders: rootFolders)
+        check(browser.folder == nil && desk.documents.isEmpty, "Directory navigation leaves the editor closed")
+        browser.titleSort.performClick(nil)
+        expect("ascending titles", imported, folders: rootFolders)
+        check(roots().first == optics && browser.ascending, "Sort titles ascending after the folders")
+        browser.titleSort.performClick(nil)
+        expect("descending titles", imported, folders: rootFolders)
+        check(roots().last == optics && !browser.ascending, "Sort titles descending after the folders")
+        browser.dateSort.performClick(nil)
+        check(!browser.sortByTitle && !browser.ascending, "Return to newest first")
         browser.contentView?.layoutSubtreeIfNeeded()
-        let row = roots().firstIndex(of: supplement)!
+        let row = projectRow(supplement)
+        desk.table.selectRowIndexes([row], byExtendingSelection: false)
+        check(desk.selectedProject(nil)?["root"] as? String == supplement, "Selection accounts for folder rows")
         let cells = (0..<desk.table.numberOfColumns).compactMap {
             desk.table.view(atColumn: $0, row: row, makeIfNecessary: true)
         }
@@ -177,24 +270,71 @@ private final class ProbeApp: NSApplication {
         filter(.favorites)
         expect("favorite only", [supplement])
 
-        desk.assignGroup(item(supplement))
-        wait("tag sheet") { browser.attachedSheet != nil }
-        let sheet = browser.attachedSheet!
-        let controls = views(sheet.contentView!)
-        sheet.makeFirstResponder(nil)
-        controls.compactMap { $0 as? NSComboBox }.first!.stringValue = "Experiments"
-        controls.compactMap { $0 as? NSButton }.first { $0.title.hasPrefix("Apply to all") }!.state = .on
-        browser.endSheet(sheet, returnCode: .alertFirstButtonReturn)
-        wait("apply tag") {
-            !desk.busy && indexed(main)?["group"] as? String == "Experiments"
-                && indexed(supplement)?["group"] as? String == "Experiments"
+        func tag(_ path: String, _ name: String, all: Bool = false) {
+            desk.assignGroup(item(path))
+            wait("tag sheet") { browser.attachedSheet != nil }
+            let sheet = browser.attachedSheet!
+            let controls = views(sheet.contentView!)
+            sheet.makeFirstResponder(nil)
+            controls.compactMap { $0 as? NSComboBox }.first!.stringValue = name
+            if all {
+                controls.compactMap { $0 as? NSButton }.first { $0.title.hasPrefix("Apply to all") }!.state = .on
+            }
+            confirm("tag")
+            wait("apply tag") { !desk.busy && indexed(path)?["group"] as? String == name }
         }
+        tag(supplement, "Experiments", all: true)
+        check(indexed(main)?["group"] as? String == "Experiments", "Tag all manuscripts in the project")
         filter(tag: "Experiments")
         expect("folder tag", [main, supplement])
         filter(tag: "Experiments", query: "supplement")
         expect("search within tag", [supplement])
         filter(tag: "")
         expect("untagged", [optics])
+        tag(optics, "Calibration")
+        filter()
+        func order(_ names: [String]) -> [String] {
+            sidebar().map(\.title).filter { names.contains($0) }
+        }
+        let folderOrder = ["Drafts", "2026", "Papers", "Archive"]
+        let tagOrder = ["Experiments", "Calibration"]
+        check(order(folderOrder) == ["2026", "Papers", "Archive", "Drafts"] && order(tagOrder) == Array(tagOrder.reversed()),
+              "Fresh sidebar follows the directory hierarchy and tag names")
+        check(!side("2026").reorderSidebarItem(side("Papers"), after: true) &&
+              !side("Experiments").reorderSidebarItem(side("Drafts"), after: false) &&
+              side("Experiments").projectDropURL == nil, "Reject cross-level and cross-type drops")
+        check(side("Drafts").reorderSidebarItem(side("2026"), after: true), "Move a folder after its sibling")
+        check(side("Calibration").reorderSidebarItem(side("Experiments"), after: false), "Move a tag before its peer")
+        desk.reloadProjects()
+        check(order(folderOrder) == folderOrder && order(tagOrder) == tagOrder,
+              "Reload preserves sidebar orders and keeps descendants with their parent")
+        check(browser.folderRows.map(\.lastPathComponent) == ["Drafts", "2026"], "Table uses the sidebar folder order")
+        expect("reorder keeps project paths", imported, folders: rootFolders)
+        let fullFrame = browser.frame
+        var shortFrame = fullFrame
+        shortFrame.size.height = browser.minSize.height
+        browser.setFrame(shortFrame, display: true)
+        browser.contentView!.layoutSubtreeIfNeeded()
+        let scroll = browser.sidebar.enclosingScrollView!
+        let clip = scroll.contentView
+        check(scroll.documentView!.frame.height > clip.bounds.height, "Short library window must overflow the sidebar")
+        func wheel(_ delta: Int32) {
+            let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                             wheel1: delta, wheel2: 0, wheel3: 0)!
+            // Deliver only to this test window. Never post a system event.
+            let event = NSEvent(cgEvent: cg)!
+            scroll.scrollWheel(with: event)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            check(!scroll.hasVerticalScroller, "Sidebar scroll indicator stays hidden while scrolling")
+        }
+        let top = clip.bounds.minY
+        wheel(-70)
+        let down = clip.bounds.minY
+        check(down > top, "A downward wheel event must scroll the sidebar")
+        wheel(70)
+        check(clip.bounds.minY < down, "An upward wheel event must scroll back")
+        browser.setFrame(fullFrame, display: true)
+        print("Directory navigation, folder offsets, table sorting, sidebar reordering and wheel scrolling passed.")
         filter(query: "Experiments")
         expect("search by tag", [main, supplement])
         for path in [supplement, main] {
@@ -288,6 +428,17 @@ private final class ProbeApp: NSApplication {
               activeMain.info.name == mainView.title && activeSupplement.info.name == supplementView.title,
               "Independent titles on Home, native tabs and open manuscripts")
         print("Single-title, batch rename, reset and live identity updates passed.")
+        if env["DESK_LIBRARY_PREVIEW"] == "1" {
+            filter()
+            browser.makeFirstResponder(nil)
+            let content = browser.contentView!
+            content.layoutSubtreeIfNeeded()
+            browser.displayIfNeeded()
+            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "build/library-folders.png"))
+            filter(query: main)
+        }
         func choosePaper(_ index: Int) {
             browser.openPapers.tabs[index].title.performClick(nil)
             check(!browser.isVisible, "Hide library on paper selection")
@@ -319,16 +470,63 @@ private final class ProbeApp: NSApplication {
         let stable = desk.documents[main]!.info.stableId
         check(stable != nil, "Missing stable identity")
         desk.documents[main]!.ui.onMCP?(true)
-        let plan = try ProjectRelocation(root: main, project: library + "/Transport",
-                                         destination: target, library: library, name: "Transport")
-        var selected: Payload?
-        desk.performMove(plan, keepAccess: true) { selected = $0 }
-        wait("move") { !desk.busy && selected != nil }
-        check(desk.documents.isEmpty && selected?["root"] as? String == movedMain, "Move closed both windows")
-        let note = DeskApp.locationNote(selected!)
+        filter()
+        expect("before drag", imported, folders: rootFolders)
+        func dragToken(_ path: String) -> String {
+            let item = desk.tableView(desk.table, pasteboardWriterForRow: projectRow(path)) as? NSPasteboardItem
+            let token = item?.string(forType: DeskApp.projectDragType)
+            check(token.flatMap(UUID.init(uuidString:)) != nil && item?.types == [DeskApp.projectDragType],
+                  "Dragging publishes only an opaque token")
+            return token!
+        }
+        let destination = side("Papers").projectDropURL!
+        let canceled = dragToken(supplement)
+        check(desk.projectForDrop(canceled, into: destination)?["root"] as? String == supplement,
+              "Dragging the supplement uses its own project row")
+        check(desk.projectForDrop("invalid", into: destination) == nil &&
+              desk.projectForDrop(canceled, into: desk.libraryRoot) == nil &&
+              desk.projectForDrop(canceled, into: URL(fileURLWithPath: library + "/Optics")) == nil &&
+              desk.projectForDrop(canceled, into: URL(fileURLWithPath: nextLibrary)) == nil,
+              "Reject invalid tokens, no-op moves, other manuscripts and non-library destinations")
+        let folderRow = browser.folderRows.firstIndex { $0.lastPathComponent == "Drafts" }!
+        let rect = desk.table.rect(ofRow: folderRow)
+        let point = desk.table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        let drag = LibraryDrag(desk.table, canceled, at: point)
+        let outside = LibraryDrag(browser.sidebar, canceled, at: point)
+        check(desk.tableView(desk.table, validateDrop: outside, proposedRow: folderRow, proposedDropOperation: .on).isEmpty,
+              "Reject pasteboard token from a different source")
+        check(desk.tableView(desk.table, validateDrop: drag, proposedRow: folderRow, proposedDropOperation: .on) == .move,
+              "Accept project over folder in main table")
+        check(desk.tableView(desk.table, acceptDrop: drag, row: folderRow, dropOperation: .on), "Review dropped supplement")
+        wait("drop confirmation") { browser.attachedSheet != nil }
+        let review = views(browser.attachedSheet!.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
+        let previewTarget = library + "/Drafts/Transport"
+        check(review.contains("Move Project?") && review.contains { $0.contains(previewTarget) }, "Review destination before moving")
+        browser.endSheet(browser.attachedSheet!, returnCode: .alertSecondButtonReturn)
+        wait("cancel drop") { browser.attachedSheet == nil && !desk.busy }
+        check(desk.documents.count == 2 && fm.fileExists(atPath: supplement) && !fm.fileExists(atPath: previewTarget),
+              "Cancel drop keeps the whole project open and in place")
+        let token = dragToken(main)
+        let move = LibraryDrag(desk.table, token, at: point)
+        let sidebarFolder = side("Papers")
+        check(sidebarFolder.draggingEntered(move) == .move && sidebarFolder.performDragOperation(move),
+              "Review dropped main file on sidebar folder")
+        confirm("drop")
+        wait("move") { !desk.busy && indexed(movedMain) != nil && indexed(movedSupplement) != nil }
+        check(desk.documents.isEmpty && indexed(main) == nil && indexed(supplement) == nil,
+              "Confirmed drop moves both files and closes both windows")
+        check(desk.projectForDrop(token, into: desk.libraryRoot) == nil, "Reject stale drag after relocation")
+        let note = DeskApp.locationNote(indexed(movedMain)!)
         check(note.contains(main) && note.contains(movedMain) && note.contains(stable!), "AI note")
-        filter(folder: target)
-        expect("folder filter", [movedMain, movedSupplement])
+        filter()
+        expect("project no longer at root", [optics], folders: rootFolders)
+        enter(library + "/2026")
+        expect("parent directory hides deep projects", [], folders: [target])
+        filter(folder: library + "/2026", query: "Transport")
+        expect("recursive folder search", [movedMain, movedSupplement])
+        filter(folder: library + "/2026")
+        enter(target)
+        expect("folder filter", [movedMain, movedSupplement], folders: [target + "/Archive"])
         filter(.favorites)
         expect("moved favorite", [movedSupplement])
         let reopened = open(movedMain)
@@ -355,7 +553,7 @@ private final class ProbeApp: NSApplication {
         check(fm.fileExists(atPath: external) && desk.documents[external] === outsideWindow, "Cancel leaves original open")
         browser.makeKeyAndOrderFront(nil)
         filter()
-        expect("external excluded", [movedMain, movedSupplement, optics])
+        expect("external excluded", [optics], folders: rootFolders)
         let (recent, _) = recentExternal()
         browser.endSheet(recent, returnCode: .cancel)
         wait("recent dismissal") { browser.attachedSheet == nil }
@@ -371,10 +569,12 @@ private final class ProbeApp: NSApplication {
         confirm("trash")
         wait("trash index") { !desk.busy && desk.recents.contains { $0["trashed"] as? Bool == true } }
         filter()
-        expect("trash hidden", [movedMain, movedSupplement])
+        expect("trash hidden", [], folders: rootFolders)
         filter(.trash)
         wait("trash section") { roots().count == 1 && roots()[0].hasPrefix(library + "/.Trash/") }
         let trashRoot = roots()[0]
+        expect("trash only", [trashRoot])
+        check(desk.projectDragItem(forRow: 0) == nil, "Trash rows cannot be dragged out to bypass restore")
         check(!fm.fileExists(atPath: optics) && fm.fileExists(atPath: trashRoot) && desk.documents[optics] == nil,
               "Physical trash move and close")
 
@@ -395,7 +595,7 @@ private final class ProbeApp: NSApplication {
         confirm("restore")
         wait("restore index") { !desk.busy && indexed(restoredOptics) != nil && !fm.fileExists(atPath: shiftedTrash) }
         filter()
-        expect("restored library", [finalMain, finalSupplement, restoredOptics])
+        expect("restored library", [restoredOptics], folders: nextFolders)
         filter(tag: "Experiments")
         expect("retained tag", [finalMain, finalSupplement])
         filter(.favorites)
@@ -409,7 +609,7 @@ private final class ProbeApp: NSApplication {
 
         browser.makeKeyAndOrderFront(nil)
         filter()
-        expect("external still separate", [finalMain, finalSupplement, restoredOptics])
+        expect("external still separate", [restoredOptics], folders: nextFolders)
         let added = nextLibrary + "/External/main.tex"
         let (recentSheet, recentList) = recentExternal()
         let menu = recentList.menu(for: event(.rightMouseDown, in: recentList))
@@ -426,7 +626,7 @@ private final class ProbeApp: NSApplication {
         outsideWindow.ui.editor.string = edited
         check(outsideWindow.dirty && !fm.fileExists(atPath: added), "Nothing moves before confirmation")
         confirm("Add to Library")
-        expect("external moved into library", [finalMain, finalSupplement, restoredOptics, added])
+        expect("external moved into library", [restoredOptics, added], folders: nextFolders)
         let saved = try String(contentsOfFile: added, encoding: .utf8)
         check(saved == edited && desk.documents[external] == nil && !fm.fileExists(atPath: root + "/External"),
               "Save and close the open external manuscript, and move the whole folder")
@@ -444,9 +644,10 @@ private final class ProbeApp: NSApplication {
         filter(.favorites)
         final.ui.showInLibrary(nil)
         wait("Reveal in Library highlights the main file") {
-            browser.isVisible && browser.revealRoot == finalMain &&
-                desk.table.selectedRow >= 0 && roots()[desk.table.selectedRow] == finalMain
+            browser.isVisible && browser.revealRoot == finalMain && browser.folder?.path == finalTarget &&
+                roots().contains(finalMain) && desk.table.selectedRow == projectRow(finalMain)
         }
+        expect("reveal navigates to the project parent", [finalMain, finalSupplement], folders: [finalTarget + "/Archive"])
         let finalFolder = (finalMain as NSString).deletingLastPathComponent
         let copiedFolder = nextLibrary + "/Copy with edits"
         let copiedMain = copiedFolder + "/main.tex", copiedSupplement = copiedFolder + "/supplement.tex"

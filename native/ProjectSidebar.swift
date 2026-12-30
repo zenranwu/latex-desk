@@ -1,11 +1,45 @@
 import Cocoa
+import CryptoKit
 
 private typealias Ink = BrowserPalette
 private final class SideDocument: NSView {
     override var isFlipped: Bool { true }
 }
 
-final class LibraryButton: NSButton {
+// With no scroller AppKit can ignore wheel events. Scroll the flipped clip
+// view directly, including trackpad momentum, without flashing an overlay.
+private final class SidebarScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        let clip = contentView
+        var next = clip.bounds
+        let step: CGFloat = event.hasPreciseScrollingDeltas ? 1 : verticalLineScroll
+        next.origin.y -= event.scrollingDeltaY * step
+        clip.scroll(to: clip.constrainBoundsRect(next).origin)
+        reflectScrolledClipView(clip)
+    }
+}
+
+// Folder ranks are scoped to their parent. Tags have a separate, library-wide order.
+fileprivate struct SidebarOrder: Equatable {
+    let root: String
+    let parts: [String]?
+
+    var key: String {
+        let scope = [root] + (parts.map { ["folders"] + $0 } ?? ["tags"])
+        let data = Data(scope.joined(separator: "\0").precomposedStringWithCanonicalMapping.utf8)
+        return "LaTeXDesk.SidebarOrder." + Data(SHA256.hash(data: data)).base64EncodedString()
+    }
+
+    func ordered(_ names: [String]) -> [String] {
+        guard names.count > 1, let stored = UserDefaults.standard.stringArray(forKey: key) else { return names }
+        var rank = [String: Int]()
+        for (index, name) in stored.enumerated() { rank[name] = index }
+        // Stable sort keeps newly discovered entries in their original alphabetical order.
+        return names.sorted { (rank[$0] ?? .max) < (rank[$1] ?? .max) }
+    }
+}
+
+final class LibraryButton: NSButton, NSDraggingSource {
     var invoke: (() -> Void)?
     var count: Int?
     var active = false
@@ -13,6 +47,98 @@ final class LibraryButton: NSButton {
     var shade: NSColor?
     private var over = false
     private var tracking: NSTrackingArea?
+    private static let reorderType = NSPasteboard.PasteboardType("local.latexdesk.sidebar-order")
+    private weak var desk: DeskApp?
+    private var order: SidebarOrder?
+    private(set) var projectDropURL: URL?
+    private enum Drop { case project, before, after }
+    private var drop: Drop? { didSet { if oldValue != drop { needsDisplay = true } } }
+
+    fileprivate func enableDragging(in desk: DeskApp, order: SidebarOrder? = nil, projectTarget: URL? = nil) {
+        self.desk = desk
+        self.order = order
+        projectDropURL = projectTarget
+        var types = [NSPasteboard.PasteboardType]()
+        if order != nil { types.append(Self.reorderType) }
+        if projectTarget != nil { types.append(DeskApp.projectDragType) }
+        registerForDraggedTypes(types)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, order != nil, let window, !event.modifierFlags.contains(.control) else {
+            super.mouseDown(with: event)
+            return
+        }
+        let start = event.locationInWindow
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let point = next.locationInWindow
+            if next.type == .leftMouseUp {
+                if bounds.contains(convert(point, from: nil)) { sendAction(action, to: target) }
+                return
+            }
+            guard hypot(point.x - start.x, point.y - start.y) >= 4 else { continue }
+            let marker = NSPasteboardItem()
+            marker.setString("reorder", forType: Self.reorderType)
+            let item = NSDraggingItem(pasteboardWriter: marker)
+            guard let image = bitmapImageRepForCachingDisplay(in: bounds) else { return }
+            cacheDisplay(in: bounds, to: image)
+            let preview = NSImage(size: bounds.size)
+            preview.addRepresentation(image)
+            item.setDraggingFrame(bounds, contents: preview)
+            beginDraggingSession(with: [item], event: next, source: self)
+            return
+        }
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .withinApplication ? .move : []
+    }
+
+    private func canReorder(_ source: LibraryButton) -> Bool {
+        guard let desk, let order, source !== self, source.desk === desk, source.order == order,
+              !desk.busy, let browser = desk.window as? ProjectBrowser, browser.attachedSheet == nil,
+              order.root == desk.libraryRoot.path else { return false }
+        return source.isDescendant(of: browser.sidebar) && isDescendant(of: browser.sidebar)
+    }
+
+    func reorderSidebarItem(_ source: LibraryButton, after: Bool) -> Bool {
+        guard canReorder(source), let order, let desk, let browser = desk.window as? ProjectBrowser else { return false }
+        var siblings = browser.sidebar.arrangedSubviews.compactMap { $0 as? LibraryButton }.filter { $0.order == order }
+        guard let from = siblings.firstIndex(of: source) else { return false }
+        siblings.remove(at: from)
+        guard let to = siblings.firstIndex(of: self) else { return false }
+        let index = to + (after ? 1 : 0)
+        if from == index { return true }
+        siblings.insert(source, at: index)
+        UserDefaults.standard.set(siblings.map(\.title), forKey: order.key)
+        desk.reloadProjects()
+        return true
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let event = NSApp.currentEvent, event.type == .leftMouseDragged, event.window === window {
+            autoscroll(with: event)
+        }
+        if let source = sender.draggingSource as? LibraryButton {
+            guard canReorder(source) else { drop = nil; return [] }
+            let y = convert(sender.draggingLocation, from: nil).y
+            drop = (y >= bounds.midY) == isFlipped ? .after : .before
+        } else if let url = projectDropURL, desk?.canDropProject(sender, into: url) == true {
+            drop = .project
+        } else { drop = nil }
+        return drop == nil ? [] : .move
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) { drop = nil }
+    override func draggingEnded(_ sender: NSDraggingInfo) { drop = nil }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { drop = nil }
+        guard draggingUpdated(sender) == .move else { return false }
+        if drop == .project, let url = projectDropURL { return desk?.dropProject(sender, into: url) == true }
+        guard let source = sender.draggingSource as? LibraryButton else { return false }
+        return reorderSidebarItem(source, after: drop == .after)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
@@ -25,12 +151,25 @@ final class LibraryButton: NSButton {
     @objc func execute() { invoke?() }
     override var intrinsicContentSize: NSSize { NSSize(width: 0, height: 34) }
     override func draw(_ dirtyRect: NSRect) {
-        if active || over || isHighlighted {
+        if drop == .project {
+            let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
+            Ink.selected.setFill()
+            outline.fill()
+            Ink.accent.setStroke()
+            outline.lineWidth = 2
+            outline.stroke()
+        } else if active || over || isHighlighted {
             (active ? Ink.selected : Ink.panel).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         }
-        let color = active ? Ink.accent : Ink.ink
+        let color = active || drop == .project ? Ink.accent : Ink.ink
         let x = CGFloat(min(5, level) * 13 + 10)
+        if drop == .before || drop == .after {
+            let y = (drop == .after) == isFlipped ? bounds.maxY - 3 : bounds.minY
+            Ink.accent.setFill()
+            NSBezierPath(roundedRect: NSRect(x: x, y: y, width: max(0, bounds.width - x - 4), height: 3),
+                         xRadius: 1.5, yRadius: 1.5).fill()
+        }
         if let image {
             let symbol = image.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? image
             let rect = NSRect(x: x + (19 - symbol.size.width)/2, y: (bounds.height - symbol.size.height)/2,
@@ -61,6 +200,10 @@ final class LibraryButton: NSButton {
 }
 
 extension DeskApp {
+    func orderedLibraryFolders(_ children: [String], in parts: [String]) -> [String] {
+        SidebarOrder(root: libraryRoot.path, parts: parts).ordered(children)
+    }
+
     func iconButton(_ button: NSButton, _ symbol: String, _ hint: String, _ selector: Selector) {
         button.title = ""
         button.target = self
@@ -119,11 +262,10 @@ extension DeskApp {
         nav.orientation = .vertical
         nav.alignment = .leading
         nav.spacing = 2
-        let scroll = NSScrollView()
+        let scroll = SidebarScrollView()
+        scroll.verticalLineScroll = 24
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
+        scroll.hasVerticalScroller = false
         let doc = SideDocument()
         doc.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = doc
@@ -220,7 +362,9 @@ extension DeskApp {
             stack.setCustomSpacing(gap, after: v)
         }
         let all = b.section == .all && b.folder == nil && b.group == nil
-        add(sideButton("All projects", "doc.on.doc", count: rows.count, active: all) { [weak self] in self?.navigate() })
+        let root = sideButton("All projects", "doc.on.doc", count: rows.count, active: all) { [weak self] in self?.navigate() }
+        root.enableDragging(in: self, projectTarget: libraryRoot)
+        add(root)
         add(sideButton("Favorites", "star", count: rows.filter { $0["favorite"] as? Bool == true }.count,
                        active: b.section == .favorites) { [weak self] in self?.navigate(.favorites) }, gap: 11)
         b.trash.active = b.section == .trash
@@ -245,7 +389,8 @@ extension DeskApp {
         if b.indexReady, b.libraryIssue == nil, let tree = try? libraryTree() {
             func branch(_ parts: [String]) {
                 guard parts.count < 13, let children = try? tree.organizationFolders(parts) else { return }
-                for name in children {
+                let order = SidebarOrder(root: libraryRoot.path, parts: parts)
+                for name in order.ordered(children) {
                     let path = parts + [name], url = tree.url(path)
                     let button = sideButton(name, "folder", count: tree.count(path), active: b.folder?.path == url.path) {
                         [weak self] in self?.navigate(folder: url)
@@ -253,6 +398,7 @@ extension DeskApp {
                     button.level = parts.count
                     button.toolTip = path.joined(separator: " / ")
                     button.shade = Ink.accent
+                    button.enableDragging(in: self, order: order, projectTarget: url)
                     add(button)
                     branch(path)
                 }
@@ -270,11 +416,13 @@ extension DeskApp {
             stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
             add(separator(), gap: 10)
             header("Project tags")
-            for name in tags {
+            let order = SidebarOrder(root: libraryRoot.path, parts: nil)
+            for name in order.ordered(tags) {
                 let button = sideButton(name, "tag.fill", count: groups[name]?.count, active: b.group == name) {
                     [weak self] in self?.navigate(group: name)
                 }
                 button.shade = Ink.tag(name)
+                button.enableDragging(in: self, order: order)
                 add(button)
             }
             if let untagged = groups[""] {

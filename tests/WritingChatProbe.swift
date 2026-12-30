@@ -169,7 +169,7 @@ private final class FakeDictationInput: WritingDictation.Source {
         chat.addActivity("正在读取所选段落和参考文献。")
         chat.setStatus(String(repeating: "这是模拟的长错误，用于验证较窄窗口中可以滚动阅读完整消息。\n", count: 12))
         checkQuick(false)
-        click("Back to PDF")
+        click("Close chat")
         precondition(stopped == 0 && closed == 1)
         click("Stop generation")
         precondition(stopped == 1)
@@ -566,6 +566,78 @@ private final class FakeDictationInput: WritingDictation.Source {
         chat.setPaused(false)
         chat.setStatus("")
         layout()
+        // The lower half of a vertically split preview must leave room for
+        // the transcript while all pinned controls remain reachable.
+        let sizes = [NSSize(width: 370, height: 256), NSSize(width: 370, height: 290),
+                     NSSize(width: 500, height: 330), NSSize(width: 700, height: 400)]
+        let transcript = views(chat).compactMap { $0 as? NSScrollView }.first { $0.accessibilityLabel() == "Conversation" }!
+        let pinned = [composer, bar, textView("Chat status").enclosingScrollView!,
+                      control("Continue").superview!, control("Apply all").superview!]
+        func splits(_ state: String, verify: () -> Void = {}) throws {
+            for size in sizes {
+                host.setContentSize(size)
+                layout()
+                let shown = pinned.filter { !$0.isHiddenOrHasHiddenAncestor }
+                precondition(transcript.frame.height >= (size.height < 290 ? 43 : 55), "\(state) \(size) \(transcript.frame)")
+                for panel in shown {
+                    precondition(chat.bounds.contains(panel.frame) && !transcript.frame.intersects(panel.frame))
+                    precondition(!shown.contains { $0 !== panel && $0.frame.intersects(panel.frame) })
+                }
+                if size.height == 256 || state == "welcome" {
+                    try capture("chat-split-\(state)-\(Int(size.height))")
+                }
+                verify()
+            }
+        }
+        chat.clear()
+        chat.setSelectionLength(0)
+        try splits("welcome") {
+            for name in ["Summarize the main argument", "Polish the abstract", "Check notation across sections"] {
+                let item = control(name)
+                precondition(!item.isHiddenOrHasHiddenAncestor && item.visibleRect == item.bounds, name)
+            }
+        }
+        click("Polish the abstract")
+        precondition(chat.draft.contains("Polish") && sent == nil)
+        chat.setDraft("")
+        chat.setSelectionLength(310)
+        try splits("quick") { checkQuick(true) }
+        chat.addUser("核对两处术语。")
+        chat.addAssistant(String(repeating: "请检查方程式和参考文献。\n", count: 26) + "两处术语一致。")
+        chat.setDraft(String(repeating: "Please check this passage.\n", count: 10) + "Keep all equations.")
+        chat.setStatus(String(repeating: "The service is unavailable. ", count: 10))
+        try splits("long") {
+            precondition(transcript.documentView!.frame.height - transcript.contentView.bounds.maxY < 4)
+            precondition(!control("Translate").isHiddenOrHasHiddenAncestor && input.visibleRect.height >= 19)
+        }
+        chat.setBusy(true)
+        chat.showPause(true)
+        chat.setStatus("Step 4 · Waiting for reply… · 12s")
+        try splits("busy") { precondition(control("Pause request").isEnabled) }
+        chat.setPaused(true)
+        chat.setStatus("The connection was interrupted. Continue from the last step when you’re ready.")
+        try splits("paused") { precondition(!control("Continue").isHiddenOrHasHiddenAncestor) }
+        chat.setPaused(false)
+        chat.showPause(false)
+        chat.setStatus("")
+        chat.setSelectionProposal(suggestion, original: original, id: "compact")
+        preview(1)
+        try splits("review") {
+            precondition(!control("Apply").isHiddenOrHasHiddenAncestor)
+            let pane = textView("Changes to review").enclosingScrollView!
+            precondition(pane.visibleRect == pane.bounds && pane.bounds.height >= 60)
+        }
+        chat.setReviewPending(false)
+        click("Dictate message")
+        recordings.last!.report?(.level(0.4))
+        recordings.last!.report?(.partial(String(repeating: "Keep the equations intact. ", count: 8)))
+        try splits("voice") {
+            precondition(!meter.isHidden && speech.visibleRect.height >= 40 && input.visibleRect.height >= 36,
+                         "\(chat.frame.size) \(meter.isHidden) \(speech.visibleRect) \(input.visibleRect)")
+        }
+        click("Cancel dictation")
+        chat.clear()
+        print("Split chat passed at 370×256, 370×290, 500×330 and 700×400 with simulated draft, voice and review.")
         // Removing a chat from its window must cancel audio, even when
         // a transcription callback has already been queued.
         chat.setDraft(originalDraft)
