@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>LaTeX Desk User Guide</title>
+<meta name="description" content="Learn to manage local LaTeX projects on macOS, compile a PDF, restore revisions, review AI edits and connect Codex to an open manuscript.">
+<link rel="icon" href="images/icon.png">
+<style>
+:root{color-scheme:light;--ink:#1e2a37;--muted:#5a6b78;--line:#e4e9ec;--green:#096749;--mint:#def1e8;--paper:#fff;--tint:#f5f8f8;--rail:233px;--size:16px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:var(--size)/1.85 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+a{color:var(--green);text-decoration:none}a:hover{text-decoration:underline}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px;flex:none}
+button,input{color:inherit;font:inherit}
+button{padding:0;border:none;background:none;cursor:pointer}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+#rail{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;width:var(--rail);padding:22px 14px 0;background:var(--tint);border-right:1px solid var(--line);font-size:14px}
+.brand{display:flex;align-items:center;gap:10px;line-height:1.4;margin:0 3px 19px;color:var(--ink);font-size:19px;letter-spacing:-.5px;font-weight:700}
+.brand img{width:45px;height:45px}
+.brand small{display:block;font-size:12px;letter-spacing:.5px;color:var(--muted);font-weight:500}
+.find{display:flex;align-items:center;border:1px solid #cbd6d9;background:var(--paper);border-radius:9px;margin:0 2px 9px;padding:0 9px;gap:6px;color:var(--muted)}
+.find:focus-within{border-color:var(--green);box-shadow:0 0 0 2px var(--mint)}
+input{width:100%;min-width:0;height:35px;outline:none!important;border:none;background:none;color:var(--ink);-webkit-appearance:none}
+input::placeholder{color:var(--muted);opacity:.84}
+.find span{font:12px -apple-system,sans-serif;white-space:nowrap}
+.find:focus-within span,input:not(:placeholder-shown)+span{display:none}
+nav{position:relative;overflow-y:auto;padding:0 2px 24px;flex:1}
+nav p{font-size:12px;font-weight:600;letter-spacing:.35px;color:var(--muted);margin:17px 9px 5px}
+nav a{display:flex;align-items:center;gap:10px;border-radius:8px;color:var(--ink);padding:7px 10px;line-height:1.52;margin:2px 0}
+nav a svg{color:var(--muted)}
+nav a:hover,header button:hover{background:var(--line);text-decoration:none}
+nav a[aria-current],nav a[aria-current] svg{color:var(--green);background:var(--mint);font-weight:600}
+header{display:none}
+.enhanced{margin-left:var(--rail)}
+.enhanced header{display:flex;gap:9px;align-items:center;height:55px;position:sticky;top:0;z-index:1;padding:0 24px;background:var(--paper);border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+header button,.back{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:7px}
+header button:disabled{opacity:.32;cursor:default;background:transparent}
+#crumb{flex:1;margin-left:6px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#larger{font-size:18px}
+#online-links{display:flex;justify-content:space-between;font-size:13px;padding:9px 8px;border-top:1px solid var(--line)}
+@media(max-width:620px){.enhanced nav{flex:auto;overflow:auto}main,footer{padding-left:16px;padding-right:16px}table{display:block;overflow:auto}#crumb{min-width:0}}
+main,footer{max-width:835px;margin:0 auto;padding:36px clamp(28px,5vw,62px) 42px}
+main{overflow-wrap:anywhere}
+h2,h3{letter-spacing:-.025em;line-height:1.42}
+h2{font-size:1.87em;margin:0 0 18px}
+h3{font-size:1.2em;margin:32px 0 10px}
+p,ul,ol{margin:10px 0 15px}
+ol,ul{padding-left:1.45em}
+li{margin:7px 0;padding-left:4px}
+li::marker{color:var(--green);font-weight:600}
+strong{font-weight:600}
+code,kbd{background:var(--tint);border:1px solid var(--line);border-radius:5px;font:.89em/1.6 ui-monospace,Menlo,monospace;padding:2px 5px}
+kbd{font-family:-apple-system,sans-serif;white-space:nowrap;box-shadow:0 1px 0 var(--line)}
+aside,blockquote{margin:20px 0;padding:14px 18px;font-size:.94em;border-radius:8px;background:var(--tint)}
+blockquote{border-left:3px solid var(--green);color:var(--green);background:var(--mint);font-weight:500}
+table{border-spacing:0;border-collapse:separate;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;font-size:.91em}
+td,th{padding:10px 14px;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:var(--tint);font-weight:600}
+tr:last-child td{border:0}
+mark{background:#ffe6a1;color:#302711;border-radius:2px}
+figure{margin:25px 0}
+figure.composer{max-width:530px;margin-inline:auto}
+figure img{display:block;width:100%;border:1px solid var(--line);border-radius:10px}
+figure button{display:block;width:100%;cursor:zoom-in}
+figcaption{font-size:.82em;color:var(--muted);text-align:center;margin-top:6px}
+footer{display:none}
+.enhanced footer{display:flex;gap:12px;justify-content:space-between;padding-top:0}
+footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;border-top:1px solid var(--line);padding:16px 0}
+#zoom{position:fixed;inset:0;overflow:auto;z-index:5;background:#14212edb;cursor:zoom-out}
+#zoom button{position:fixed;z-index:6;right:18px;top:15px;color:#fff;font-size:23px;line-height:34px;width:34px;border-radius:50%;background:#263641}
+#zoom img{display:block;width:max(95vw,1160px);max-width:2000px;margin:48px auto}
+#start h2{margin-bottom:9px}
+.intro{color:var(--muted);font-size:1.04em;margin:0 0 26px}
+.steps{list-style:none;padding:0}
+.steps li{position:relative;padding:0 0 22px 46px;margin:0}
+.steps li:last-child{padding-bottom:0}
+.steps li:before{content:attr(data-number);position:absolute;left:0;top:0;color:var(--green);background:var(--mint);font-size:15px;text-align:center;line-height:31px;width:31px;border-radius:11px;font-weight:600}
+.steps h3{font-size:1.1em;margin:0;padding:2px 0 4px}
+.steps p{margin:0;font-size:.965em}
+.links{display:grid;grid-template-columns:1fr 1fr;column-gap:26px}
+.links a{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid var(--line);font-size:.96em;font-weight:500}
+.links a:after{content:"›";margin-left:auto;font-size:1.25em}
+#hits{max-width:835px;margin:0 auto;padding:36px clamp(28px,5vw,62px)}
+#hits a{display:block;padding:15px 0;border-bottom:1px solid var(--line)}
+#hits p{color:var(--muted);line-height:1.7;margin:5px 0;font-size:.93em}
+#hits h2{margin-bottom:10px}
+@media(max-width:840px){:root{--rail:202px}.links{grid-template-columns:1fr}#rail{padding-left:9px;padding-right:9px}td,th{padding:7px 8px}.enhanced header{padding:0 12px}h2{font-size:1.6em}}
+@media(max-width:620px){#rail{width:auto;position:static;padding:12px}nav{max-height:180px}.enhanced{margin-left:0}.brand{margin-bottom:8px}.brand img{width:36px;height:36px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e8edef;--muted:#abb9c4;--line:#36434a;--paper:#1c2328;--tint:#242e34;--green:#8cdebd;--mint:#193f35}.find{border-color:var(--line)}}
+@media print{#rail,header,footer,#hits,#zoom{display:none!important}.enhanced{margin:0}section[hidden],main[hidden]{display:block!important}h2{break-before:page}figure,aside,tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div id="rail" hidden>
+<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>User Guide · 0.6.8</small></div></a>
+<label class="find"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="query" aria-label="Search this guide" autocomplete="off" placeholder="Search this guide" maxlength="100"><span>⌘F</span></label>
+<nav aria-label="Guide topics"></nav>
+<div id="online-links"><a href="./index.html?lang=en">Product site</a><a id="chinese" href="./USER_GUIDE.html" lang="zh-CN" hreflang="zh-CN">简体中文</a></div>
+</div>
+<header>
+<button id="prev" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+<button id="next" aria-label="Forward" title="Forward"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+<span id="crumb"></span>
+<button id="smaller" aria-label="Decrease text size" title="Decrease text size">A</button>
+<button id="larger" aria-label="Increase text size" title="Increase text size">A</button>
+</header>
+<div id="hits" hidden aria-live="polite"></div>
+<main>
+<section id="start" data-group="Welcome" data-keywords="quick start install setup beginner new project save compile preview guide">
+<h2>Write your first manuscript</h2>
+<p class="intro">Open a local project, edit the source on the left and check the typeset PDF on the right. You can write, compile and review changes offline.</p>
+<p>For a new installation, check the <a href="#trouble">Mac requirements</a> first. This guide describes version 0.6.8. Earlier downloads may have different controls.</p>
+<ol class="steps">
+<li data-number="1"><h3>Choose a project</h3><p>Click <strong>New project</strong>, enter a name, choose a compiler and click <strong>Create</strong>. To work on an existing paper, use <strong>Open .tex…</strong> or <a href="#library">import a source ZIP</a> from Overleaf.</p></li>
+<li data-number="2"><h3>Change a sentence and check the PDF</h3><p>Type a sentence between <code>\begin{document}</code> and <code>\end{document}</code>. Pause for about a second and look for <strong>Saved</strong>. Press <kbd>⌘S</kbd> to compile. When you see <strong>PDF up to date</strong>, double-click the new sentence in the PDF to jump back to its source.</p></li>
+<li data-number="3"><h3>Review a suggested edit</h3><p>To try the optional assistant, <a href="#models">choose a service</a>, select a sentence and click <strong>AI</strong>. Click <strong>Polish</strong> to send the selection. Review <strong>Changes</strong>, then choose <strong>Apply</strong> or <strong>Discard</strong>.</p></li>
+</ol>
+<figure><button aria-label="Enlarge the writing window"><img src="images/writing.png" alt="LaTeX source beside a compiled manuscript with equations and a plot."></button><figcaption>Click any screenshot to enlarge it. Press Esc to return to the guide.</figcaption></figure>
+<h3>Common tasks</h3>
+<div class="links">
+<a href="#organize">Move a project into the library</a>
+<a href="#files">Add a chapter</a>
+<a href="#editor">Find a file in Finder</a>
+<a href="#history">Recover an earlier version</a>
+<a href="#chat">Review several edits together</a>
+<a href="#mcp">Connect an external Codex chat</a>
+</div>
+</section>
+
+<section id="library" data-group="Projects" data-keywords="Home tabs All projects library root Recent External In Library Import ZIP Overleaf Open Project Trust Reconnect Library">
+<h2>Open, create or import a paper</h2>
+<p>Click the house beside the window controls or press <kbd>⌘0</kbd> to go <strong>Home</strong>. Your open manuscripts remain in the tab strip. Click a title to return to its editor and PDF. The <strong>+</strong> button or <kbd>⌘T</kbd> takes you Home to choose another paper. Opening the same paper again reuses its tab.</p>
+<p>Hover over a tab and click its <strong>×</strong> from Home or the editor. <kbd>⌘W</kbd> closes the selected manuscript. Closing the last paper leaves the library open. Clicking the Dock icon returns to the window you were using.</p>
+<h3>Find your paper</h3>
+<ul>
+<li><strong>All projects</strong> lists every manuscript in your library, including papers in nested folders. A paper and its supplement can have separate rows in the same folder. Search titles, paths or tags with <kbd>⌘F</kbd>. Click a row to open it. Click <strong>Title</strong> or <strong>Last modified</strong> to sort. Hover over a relative time for the exact date.</li>
+<li><strong>Folders → Library root</strong> shows the top level of your library, initially <code>~/Documents/LaTeX Projects</code>. Click a folder to enter it. Use the arrow next to its title or press <kbd>⌘↑</kbd> in the list to go up. A search within a folder includes its descendants.</li>
+<li><strong>Recent…</strong> includes both <strong>In Library</strong> and <strong>External</strong> manuscripts. Right-click and choose <strong>Remove from Recent</strong> to clear a history entry while keeping the files and library entry.</li>
+</ul>
+<figure><button aria-label="Enlarge All projects"><img src="images/library-all.png" alt="All projects lists Optics and two manuscripts stored in 2026 and Papers."></button><figcaption>The Folder column shows where each manuscript lives.</figcaption></figure>
+<figure><button aria-label="Enlarge the folder browser"><img src="images/library.png" alt="Library root shows two folders above the manuscripts at the top level."></button><figcaption>Choose Library root to browse folders one level at a time.</figcaption></figure>
+<h3>Create a project or import an Overleaf ZIP</h3>
+<ol>
+<li>Choose a destination under <strong>Folders</strong>. The <strong>+</strong> beside Folders creates a subfolder in that location.</li>
+<li>For a blank paper, click <strong>New project</strong>, choose a name and engine, then click <strong>Create</strong>. The name <code>Paper</code> creates <code>Paper/main.tex</code>. With <strong>File → New .tex…</strong> the same name creates <code>Paper/Paper.tex</code>.</li>
+<li>For an existing source archive, click <strong>Import ZIP</strong>, select one or more ZIP files or an Overleaf bulk download and click <strong>Import</strong>. Each project gets its own folder. Name conflicts get a new name. Importing leaves the files uncompiled and MCP sharing off.</li>
+</ol>
+<aside>Use standard ZIP32 archives without encryption, links or split volumes. The limit is 256 MiB per archive or file. Each outer archive can hold up to 200 projects and 20,000 entries, expanding to at most 1 GiB in total.</aside>
+<h3>Open a paper where it is</h3>
+<p>Choose <strong>Open .tex…</strong> (<kbd>⌘O</kbd>) for a main file or <strong>File → Open Project…</strong> (<kbd>⇧⌘O</kbd>) for a folder or single-folder workspace. External projects stay in place until you <a href="#organize">add them to the library</a>.</p>
+<aside>Compiling can run project scripts. Check the path and source of the project before choosing <strong>Trust Project and Open</strong>.</aside>
+</section>
+
+<section id="organize" data-group="Projects" data-keywords="Add to Library Reveal in Library Move Project Rename Folder Copy Project Rename Manuscript Edit Display Name Favorites Set Tag Trash Restore Settings Move Library Copy Location for AI">
+<h2>Organize your library</h2>
+<h3>Bring an external project into the library</h3>
+<ol>
+<li>In the editor, choose <strong>File → Add to Library…</strong>. If the command reads <strong>Reveal in Library</strong>, it takes you to the existing entry.</li>
+<li>In <strong>Library Folders</strong>, double-click a folder and click <strong>Use This Folder</strong>, or select a child and click <strong>Use Selected Folder</strong>. Use <strong>New Folder…</strong> to create a destination.</li>
+<li>Check <strong>From</strong>, <strong>To</strong> and the file list, then click <strong>Add to Library</strong>. The same command in <strong>Recent…</strong> moves the project to the library root.</li>
+</ol>
+<aside><strong>Adding a project moves its entire folder.</strong> That includes other main files, hidden files and subfolders. Give loose files on the Desktop or in Downloads their own folder first, including figures and references. Close other editors before moving anything.</aside>
+<h3>Rename one manuscript or move a whole folder</h3>
+<p>Right-click a manuscript or click the <strong>…</strong> at the end of its row. For a paper and supplement that share a folder, choose <strong>Rename Manuscript…</strong> separately on each row to give them distinct tab titles.</p>
+<table>
+<thead><tr><th>Command</th><th>What changes</th></tr></thead>
+<tbody>
+<tr><td>Rename Manuscript…</td><td>Updates the display title and open tab. See the filename under <strong>Main file</strong>. Select <strong>Apply to all</strong> for all manuscripts in the project or <strong>Use Folder Name</strong> to reset the title.</td></tr>
+<tr><td>Rename Folder…</td><td>Renames the project folder on disk. Main filenames and custom titles stay the same.</td></tr>
+<tr><td>Move Project…</td><td>Moves the whole project to the parent folder you select. Review both paths before confirming.</td></tr>
+<tr><td>Copy Project…</td><td>Saves pending edits and copies the entire folder. The copy starts with its own identity, fresh history and MCP off.</td></tr>
+</tbody>
+</table>
+<p>You can also drag a manuscript onto a folder in the sidebar or list. Drop it on <strong>Library root</strong> to move it to the top level. Confirm with <strong>Move Project</strong> or choose <strong>Cancel</strong>. Moves, folder renames and copies require the same disk volume and preserve existing destinations.</p>
+<p>To rename an organizing folder, right-click it under <strong>Folders</strong>, select <strong>Rename Folder…</strong>, enter a name and click <strong>Rename</strong>. LaTeX Desk saves and closes affected tabs and updates descendant paths, history and existing MCP permissions.</p>
+<p>Drag a folder or tag above or below a sibling and release at the green line. LaTeX Desk remembers this order. Reordering only changes the display. Scroll the sidebar with the trackpad or mouse wheel.</p>
+<h3>Favorites, tags and Trash</h3>
+<ul>
+<li>Click the star on a manuscript to show it in <strong>Favorites</strong>. Click again to remove the star.</li>
+<li>Choose <strong>Set Tag…</strong>, pick or enter a tag and click <strong>Apply</strong>. Use <strong>Apply to all</strong> for related manuscripts in the same project. Select a tag in the sidebar and use the menu next to its heading to rename or remove it.</li>
+<li><strong>Move to Trash…</strong> moves the whole project to the library’s Trash and revokes MCP access. To recover it, right-click it in <strong>Trash</strong> and choose <strong>Restore Project…</strong>. Check the proposed location and click <strong>Restore</strong>. Enable sharing again if needed.</li>
+</ul>
+<h3>Move the library and update AI tools</h3>
+<p>Open <strong>Settings</strong> (<kbd>⌘,</kbd>), click <strong>Change…</strong> and choose a directory on the same volume. For a nonempty destination, the app creates a subfolder with the library’s name and stops if it already exists. Verify both paths before clicking <strong>Move Library</strong>. Hidden files, Trash and existing grants move with the library. External projects stay put.</p>
+<p>For an individual project move or folder rename, clear <strong>Keep MCP access and share previous paths</strong> to revoke sharing when that option appears. Reopen the paper at its new location, check trust and sharing, then use <strong>Copy Location for AI</strong> to update an existing conversation. Ask the client to confirm the current path before editing. Moves made directly in Finder bypass this tracking.</p>
+</section>
+
+<section id="files" data-group="Projects" data-keywords="Project Files Main New File New Folder Copy Paste Finder Source Files TeX root input include chapter bib bibliography">
+<h2>Manage files and chapters</h2>
+<p>The main document determines which PDF is built. A paper and supplement can each have a main file, tab, build cache and reading position. If you see <strong>Choose the main document</strong>, select the file you want to compile and click <strong>Open Document</strong>.</p>
+<ol>
+<li>Right-click a manuscript and choose <strong>Project Files…</strong>, or press <kbd>⇧⌘B</kbd> in its editor. The main document carries the <strong>Main</strong> label. Double-click a folder to enter it and click <strong>Up</strong> to return.</li>
+<li>Use <strong>New Folder</strong> and <strong>New File</strong> to create items. Include the extension, as in <code>methods.tex</code> or <code>references.bib</code>.</li>
+<li>Select one or more files or folders. Use <strong>Copy</strong> and <strong>Paste</strong> (<kbd>⌘C</kbd> and <kbd>⌘V</kbd>) to copy them into another folder. You can also paste figures from Finder. Conflicting names produce separate copies. Click <strong>Finder</strong> to reveal a selection.</li>
+<li>Double-click a <code>.tex</code> or <code>.bib</code> file to edit it. The native editor accepts UTF-8 files up to 2 MB each.</li>
+</ol>
+<h3>Include a chapter in the PDF</h3>
+<p>Create <code>chapters/methods.tex</code> and write the section. Return to <code>main.tex</code> and insert <code>\input{chapters/methods}</code> where the section belongs. Press <kbd>⌘S</kbd> to build.</p>
+<p>If you open the chapter directly, add <code>% !TeX root = ../main.tex</code> as its first line. This tells LaTeX Desk which file to build. Keep the <code>\input</code> command in the main document.</p>
+</section>
+
+<section id="editor" data-group="Writing and preview" data-keywords="Source Files Project Files editor autosave Saved Unsaved Autosave paused Find Replace Outline Search Find in Manuscript Word Count TeXcount Finder SyncTeX Show in PDF">
+<h2>Edit, search and find the source</h2>
+<p>The left pane shows the file you are editing. The PDF on the right belongs to the entire manuscript. Pressing <kbd>⌘S</kbd> while editing a chapter still builds the main document.</p>
+<h3>Switch files and reveal them in Finder</h3>
+<ul>
+<li>Click the filename above the editor or press <kbd>⌘B</kbd> for <strong>Source Files</strong>. Hover over a name for its full path. If a file is missing from this list, open it through <a href="#files">Project Files</a> (<kbd>⇧⌘B</kbd>).</li>
+<li>Press <kbd>⌘R</kbd> to reveal the current source file or <kbd>⇧⌘R</kbd> to reveal the published PDF. The folder buttons above each pane do the same.</li>
+<li>In the <strong>File</strong> menu, <strong>Open Project Folder</strong> opens the source directory. <strong>Open Project Data Folder</strong> opens the app’s history, logs and cache for this project.</li>
+</ul>
+<h3>Check what has been saved</h3>
+<p>About a second after you stop typing, LaTeX Desk saves to the local source file. It waits for any active input method to finish composing. It also tries to save before switching files or closing the manuscript.</p>
+<table>
+<thead><tr><th>Status</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Unsaved</td><td>Wait for autosave or press <kbd>⌘S</kbd> to save and build now.</td></tr>
+<tr><td>Saved</td><td>The source is on disk. Check <strong>PDF up to date</strong> separately before sharing the PDF.</td></tr>
+<tr><td>Autosave paused</td><td>Hover over the message for the reason. Your edits remain in the window. Copy them somewhere safe before resolving any conflicting changes on disk.</td></tr>
+</tbody>
+</table>
+<aside>If another editor changed the file, compare both versions and merge carefully. Choose <strong>Cancel</strong> at the close prompt to keep working. <strong>Discard Changes</strong> loses pending edits.</aside>
+<h3>Find a sentence, label or section</h3>
+<ul>
+<li>Press <kbd>⌘F</kbd> to find text in the current file or <kbd>⌥⌘F</kbd> to replace it.</li>
+<li>Open <strong>Outline</strong> with <kbd>⌥⌘O</kbd>. Filter by section title or filename, then press Return to jump.</li>
+<li>Press <kbd>⇧⌘F</kbd> to search available manuscript sources. Try <code>fig:setup</code> to find a definition and its references. Search ignores case and shows up to 500 matches. Choose <strong>Go to Source</strong> or press <kbd>Esc</kbd> to close.</li>
+<li><strong>Manuscript → Word Count…</strong> runs TeXcount. <strong>Body text</strong> excludes headings, captions and references. Check the bottom of the window for skipped files.</li>
+</ul>
+<h3>Jump between source and PDF</h3>
+<p>After a successful build, put the cursor in a sentence and press <kbd>⌥⌘J</kbd> or click <strong>Show in PDF</strong>. Double-click text in the PDF to return to its source. SyncTeX can be approximate around equations, figures and margins. Try a nearby sentence.</p>
+</section>
+
+<section id="build" data-group="Writing and preview" data-keywords="Save and Build PDF up to date Build failed Stop PDF Build Log SyncTeX output latexmk MacTeX recipe Workspace Keep Project Settings Use Isolated Output VS Code LaTeX Workshop">
+<h2>Build and check the PDF</h2>
+<p>LaTeX Desk builds a trusted project when you open it. Verify the main file first, especially if the paper and supplement share a folder.</p>
+<ol>
+<li>Click <strong>Save &amp; Build</strong> or press <kbd>⌘S</kbd>. To stop a running build, click <strong>Building…</strong> or press <kbd>⌥⌘B</kbd>.</li>
+<li>Wait for <strong>PDF up to date</strong>. Use the page arrows or enter a page number and press Return. Use the zoom controls or click <strong>Fit</strong> to fit the available width.</li>
+<li>Press <kbd>⇧⌘R</kbd> to reveal the finished PDF in Finder. For a standard <code>main.tex</code> project, share <code>main.pdf</code> beside the main file. The preview uses <code>output/main.pdf</code> and SyncTeX uses <code>main.synctex.gz</code>.</li>
+</ol>
+<h3>When the build fails</h3>
+<p><strong>Build failed</strong> can leave the last successful PDF visible. Open <strong>Log</strong> or <strong>Manuscript → Build Log</strong> and start with the first error. Use the line button if available. Check braces, environments, image paths and missing packages, then build again. For <strong>Compiler offline</strong>, save your work and reopen the paper.</p>
+<p>Project Chat uses a restricted build that disables project recipes, latexmk configuration and shell escape. If the paper depends on custom steps, compare the result with a manual build using <kbd>⌘S</kbd>.</p>
+<h3>Choosing settings for an existing paper</h3>
+<p>LaTeX Desk checks for a <code>% !TeX root</code> directive. When it finds a workspace, choose <strong>Use Workspace</strong> to follow it or <strong>Continue with TeX</strong> to open the selected source directly.</p>
+<ul>
+<li><strong>Keep Project Settings</strong> preserves custom build steps, output locations and any shared caches.</li>
+<li><strong>Use Isolated Output</strong> gives each manuscript its own latexmk output. It retains engine and package settings, overrides output and auxiliary directories and job name, and skips custom recipes and publishing hooks.</li>
+</ul>
+<p>Local latexmk handles pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber and cross-references. These choices leave project configuration files intact. To change your choice, close the paper and reopen it through the File menu.</p>
+<h3>External PDF edits</h3>
+<p>After an external app saves the published PDF, the preview usually refreshes within a second or two. A running build can delay it. Changes to the preview inside <code>output/</code> stay there.</p>
+<aside>Save annotated PDFs as separate copies. The next build regenerates the PDF from source, and adding or removing pages can shift SyncTeX locations.</aside>
+<h3>VS Code compatibility mode</h3>
+<p>If a project needs LaTeX Workshop, install VS Code, save and close the native window, then check <strong>File → Open next project in VS Code</strong>. Open the paper. To select an existing recipe, press <kbd>⇧⌘P</kbd> and search for <strong>LaTeX Desk: Choose Existing Project Recipe</strong>. This mode uses separate settings and has no native MCP sharing. It applies to one opening. Save, close and reopen in LaTeX Desk to return to the native editor.</p>
+</section>
+
+<section id="history" data-group="Writing and preview" data-keywords="History All history Changes Source Labels Label Compare End comparison Restore file Back to editor autosave revisions undo">
+<h2>Compare revisions and restore a file</h2>
+<p>Press <kbd>⌘Z</kbd> to undo recent typing. For earlier changes, click <strong>History</strong> above the editor or choose <strong>Manuscript → History</strong>.</p>
+<figure><button aria-label="Enlarge the history timeline"><img src="images/history.png" alt="A selected revision on the right and highlighted changes to the source on the left."></button><figcaption>Select a time to see what changed since the preceding revision.</figcaption></figure>
+<h3>Read the timeline</h3>
+<p>In <strong>All history</strong>, click a revision. <strong>Changes</strong> highlights additions in green and strikes through deletions. The earliest revision shows its original source. Use the filename menu to switch files and the arrows to jump between edits. Choose <strong>Source</strong> to read the saved text and press <kbd>⌘F</kbd> to search it.</p>
+<p>Expand the arrow beside a time to see individual autosaves. A group covers one file on one day, with gaps of at most five minutes and a total span of at most 30 minutes. Manual revisions, AI edits, MCP edits and labeled versions remain separate.</p>
+<h3>Compare two submissions</h3>
+<ol>
+<li>Select a revision, click <strong>Label…</strong> and name it “First submission”. Find it later under <strong>Labels</strong>. Clearing the name removes only the label.</li>
+<li>In <strong>All history</strong>, select one revision, click <strong>Compare…</strong> and choose another. Changes always run from earlier to later.</li>
+<li>Click <strong>End comparison</strong> to return to individual revisions. <strong>Back to editor</strong> or <kbd>Esc</kbd> returns to your paper.</li>
+</ol>
+<h3>Restore a single file</h3>
+<p>In the editor, press <kbd>⌘B</kbd> and choose the file you want to recover. Enter History, select an earlier revision and check the filename under <strong>Source</strong>. Copy just the text you need, or choose <strong>Restore file…</strong> and confirm <strong>Restore File</strong>. Other files stay as they are. Press <kbd>⌘Z</kbd> to undo a restore or <kbd>⌘S</kbd> to rebuild.</p>
+<p>If the restore button is missing, end any comparison and check that the revision contains the file you were editing when you opened History. If the current version changed, return to the editor and check it first.</p>
+<aside>Keep a separate backup of the complete project. Local history captures saved UTF-8 sources, styles and text, up to 2,000 files and 20 MB per snapshot, with a 2 MB per-file limit. It skips images, binaries, hidden files, links and output directories. Identical content is deduplicated. History has no automatic cleanup.</aside>
+</section>
+
+<section id="chat" data-group="AI assistance" data-keywords="AI Project Chat Selection Review Automatic Apply all Discard Undo Forget Project Access Edit Selection Continue Pause Dictation Multi-agent Ultra Astra speech microphone reasoning effort timeout">
+<h2>Revise a passage or the whole paper</h2>
+<p>Click <strong>AI</strong> or press <kbd>⌥⌘A</kbd> for <strong>Manuscript → Project Chat</strong>. Check the service at the top before you send. You can <a href="#models">choose a provider</a> and use built-in chat with <strong>MCP Off</strong>.</p>
+<figure><button aria-label="Enlarge the PDF and chat split view"><img src="images/writing-split.png" alt="Full-height source on the left, PDF above a project conversation on the right."></button><figcaption>Drag the divider to resize the PDF and chat. Each manuscript remembers its split.</figcaption></figure>
+<p>The PDF stays interactive during chat. Click <strong>×</strong> or press <kbd>⌥⌘A</kbd> again to give it the whole right pane. Hiding chat keeps the conversation, draft and running task in that tab. Save any conversation you need before closing the paper or quitting.</p>
+<h3>Polish a selection</h3>
+<ol>
+<li>Select text in the source. Selecting alone sends nothing. The quick actions appear above the prompt.</li>
+<li>Click <strong>Polish</strong>, <strong>Shorten</strong> or <strong>Translate</strong> to immediately send the selected text and instruction to the current service. Translate produces academic English. Choose <strong>Custom…</strong> to specify another language or tone. Press Return to send or Shift–Return for a new line.</li>
+<li>Read or edit the <strong>Suggestion</strong>. Use <strong>Changes</strong> to compare it with the original. Keep the selection in place and click <strong>Apply</strong> to replace and save it, or <strong>Discard</strong> to keep your original. Press <kbd>⌘Z</kbd> to undo or <kbd>⌘S</kbd> to compile.</li>
+</ol>
+<figure><button aria-label="Enlarge selection actions"><img src="images/quick-edit.png" alt="Polish, Shorten, Translate and Custom above the chat prompt."></button><figcaption>Quick actions work on the selection even in Project mode. They leave unsent drafts alone.</figcaption></figure>
+<figure><button aria-label="Enlarge the proposed edit"><img src="images/selection-review.png" alt="Changes marks deletions with red strikethrough and additions in green."></button><figcaption>Selection edits always wait for your approval.</figcaption></figure>
+<p>To write at the cursor, clear the selection, choose <strong>Manuscript → Edit Selection…</strong>, select <strong>Draft</strong>, enter instructions and click <strong>Generate</strong>.</p>
+<h3>Check terminology across chapters</h3>
+<p>Choose <strong>Project</strong> and <strong>Review</strong>. No selection is required. Try a request like this with terms from your paper.</p>
+<blockquote>Check whether “transmission maximum” and “transmission peak” mean the same thing in the abstract and conclusion. If so, use “transmission peak” in both. Preserve equations, values, labels and citations. Explain each edit. After applying, check the PDF text and report unresolved references.</blockquote>
+<ol>
+<li>Verify the folder, service and model before clicking <strong>Allow for This Project</strong>. A project request includes a filename list and up to the first 60 lines of the main file. The assistant can request relevant source, other text, build diagnostics and extracted PDF text. Other manuscripts in that folder may be accessible. One task may make several model calls.</li>
+<li>Review the proposed changes by file. A minus sign marks a deletion and a plus sign an addition. <strong>Apply all</strong> writes the batch and builds the paper. <strong>Discard</strong> drops the pending batch. Edits are limited to existing <code>.tex</code> and <code>.bib</code> files.</li>
+<li>After a failed build, review any proposed fixes separately. After success, the assistant can check extracted PDF text. Inspect layout and figures visually in the preview. A failed build can leave the previous PDF visible.</li>
+</ol>
+<figure><button aria-label="Enlarge a review across files"><img src="images/project-chat.png" alt="Changes to two files grouped for approval in one conversation."></button><figcaption>Review all affected files before clicking Apply all.</figcaption></figure>
+<aside><strong>Automatic writes and builds without asking.</strong> Choose Review before sending if you want to approve each batch. Stopping a task leaves completed edits in place. When the task ends, use <strong>Undo last change</strong> to restore the previous project files and rebuild. If they changed again, inspect <a href="#history">History</a> first.</aside>
+<p>Project access is remembered for a folder, service and model. Choose <strong>… → Forget Project Access</strong> to revoke it. <strong>New chat</strong> clears the conversation while keeping permissions.</p>
+<h3>Choose a model and reasoning effort</h3>
+<p>For supported APIs, click the model below the prompt to fetch the provider’s model list. Changing the model starts a new conversation in this tab and keeps your unsent draft. Use the gear above chat to change the default for future tabs.</p>
+<figure class="composer"><button aria-label="Enlarge model and reasoning controls"><img src="images/chat-models.png" alt="Model, effort, Multi-agent and microphone controls below the prompt."></button><figcaption>Options depend on the service, model and editing scope.</figcaption></figure>
+<p>Click <strong>Default</strong> to choose reasoning effort for the current tab when supported. Higher effort can take longer and cost more. Default omits the effort parameter. Return to it if a custom endpoint rejects a setting.</p>
+<p>For <strong>OpenAI API</strong> with <code>gpt-6.3-astra</code> in Project mode, click <strong>Multi-agent</strong> or the two-person icon to allow parallel checks. Green means on. This optional setting is separate from <strong>Max</strong> effort. It starts off and resets when you change model, service or chat. Selection edits always use one assistant. Up to three subagents may run at once, increasing API usage. If the provider rejects this feature, turn it off and resend.</p>
+<h3>Dictate a request</h3>
+<p>Leave <strong>Auto</strong> selected to mix English and Mandarin, or choose one language beside the microphone. Click the microphone, grant access if prompted and wait for <strong>Listening</strong>. The on-device model may take a moment to load. Pause naturally between sentences. Green text is provisional. Scroll up to review earlier text and return to the bottom to follow along.</p>
+<figure class="composer"><button aria-label="Enlarge dictation controls"><img src="images/chat-dictation.png" alt="A mixed-language instruction and a waveform showing microphone input."></button><figcaption>Click the red stop button to finish, or press Esc to cancel.</figcaption></figure>
+<p>Wait for <strong>Transcribing…</strong> to finish. Text goes at the cursor or replaces a partial selection. Selecting the entire draft appends new speech at the end. Clear it first to start over. Check names and formulas before pressing Return. Audio stays in local memory. The writing service receives the text when you send it.</p>
+<h3>Pause and continue</h3>
+<p>Activity shows file ranges and progress for the current <strong>Step</strong>. The assistant reuses excerpts within a turn and can request up to six files together. <strong>Connecting</strong>, <strong>Waiting for reply</strong> and <strong>Receiving reply</strong> describe the current request. There is no fixed 150-second cutoff in the app.</p>
+<p>Use <strong>Pause</strong> to wait. A network failure, provider timeout, invalid response or repeated reads without new content can also pause work. <strong>Continue</strong> retries the interrupted request, which may incur a new charge. Completed writes and builds stay complete.</p>
+<figure class="composer"><button aria-label="Enlarge the Continue button"><img src="images/chat-continue.png" alt="A paused task with Continue and End task controls."></button><figcaption>Continue resumes the task. End task clears its saved progress.</figcaption></figure>
+<p>Keep the manuscript open. Progress lives in memory. If files, permissions or the service change, end the stale task and start again. Closing the tab, quitting or stopping clears the checkpoint.</p>
+</section>
+
+<section id="models" data-group="AI assistance" data-keywords="AI Writing Codex ChatGPT OpenAI API DeepSeek Custom API Models Chat Completions Responses Anthropic Messages Keychain endpoint settings protocol">
+<h2>Choose a service and model</h2>
+<p>Open <strong>AI</strong>, click the service name beside the gear and choose a provider in <strong>AI Writing</strong>. Click <strong>Save</strong>. Changing the service or model starts a new conversation. Failed requests stay with the selected provider.</p>
+<table>
+<thead><tr><th>Service</th><th>Setup</th></tr></thead>
+<tbody>
+<tr><td>Codex</td><td>Install a local Codex client or CLI and sign in to Codex with ChatGPT. This uses your existing Codex allowance without a separate API key.</td></tr>
+<tr><td>OpenAI API</td><td>Enter the key for your API project and choose a text model that supports Responses. API usage is billed separately.</td></tr>
+<tr><td>DeepSeek</td><td>Enter a DeepSeek key and model ID. For another provider serving that model, choose Custom API.</td></tr>
+<tr><td>Custom API</td><td>Use a compatible gateway or local server you are authorized to access. Ask the provider for the protocol, endpoint, model ID and authentication method.</td></tr>
+</tbody>
+</table>
+<h3>Pick a model from the list</h3>
+<p>For OpenAI, enter an <strong>API key</strong>, click <strong>Models…</strong>, then <strong>Choose…</strong>. With a saved key the list loads automatically. Select the full ID and click <strong>Save</strong>. Listing models sends no manuscript and generates no text. Some returned IDs are for image or speech models. Listing an ID does not establish writing access or available quota.</p>
+<p>If the ID is missing, check its suffix. To keep a verified manual entry after the warning, click <strong>Save</strong> again. If your key cannot list models, enter the full ID supplied by your provider.</p>
+<h3>Configure a compatible endpoint</h3>
+<ol>
+<li>Select <strong>Custom API</strong>. Match <strong>Protocol</strong> to the provider’s route. Use <strong>Chat Completions</strong> for <code>/chat/completions</code>, <strong>Responses</strong> for <code>/responses</code> or <strong>Anthropic Messages</strong> for <code>/messages</code>.</li>
+<li>Enter the final HTTPS address in <strong>API URL</strong>. For a base ending in <code>/v1</code>, the app adds the protocol path. For a custom route, enter the complete endpoint. Plain HTTP is limited to loopback services on this Mac.</li>
+<li>Fill in <strong>Model</strong> and <strong>API key</strong>. Leave the key blank only for anonymous access or to reuse a saved key. Click <strong>Save</strong> and try a short, nonsensitive sentence first.</li>
+<li>Reopen settings to try <strong>Models…</strong> on a saved standard HTTPS <code>/v1</code> endpoint. If the list is unavailable, enter the exact model ID manually.</li>
+</ol>
+<aside>Keys are stored by endpoint in macOS Keychain. When <strong>Saved in Keychain</strong> appears, a blank field keeps the existing key. To remove it, click <strong>Delete Key</strong> and then <strong>Save</strong>. Keep credentials out of URLs, messages and manuscripts.</aside>
+</section>
+
+<section id="mcp" data-group="AI assistance" data-keywords="MCP Connect Codex Copy MCP Reference projectId documentId list_documents read_source edit_source edit_selection show_source build_pdf pdf_status read_pdf">
+<h2>Use an external Codex conversation</h2>
+<p>The Model Context Protocol (MCP) lets an external client work with an open manuscript. For suggestions inside LaTeX Desk, use <a href="#chat">Project Chat</a> directly.</p>
+<ol>
+<li>Click <strong>Connect Codex</strong> on Home or in the Help menu. <strong>Codex Configured</strong> means the local tools are registered. No papers are shared yet.</li>
+<li>Open the intended manuscript and change <strong>MCP Off</strong> to <strong>MCP On</strong> at the bottom right. Only open, authorized manuscripts appear to local clients. The app remembers this choice per manuscript.</li>
+<li>Select a passage if needed. Choose <strong>Manuscript → Copy MCP Reference</strong> or press <kbd>⇧⌘C</kbd>. Paste the reference into Codex with a request like the following.</li>
+</ol>
+<blockquote>Use list_documents to match the projectId I pasted. Confirm the main file and current documentId. Read the selection and show me a revision. Wait for approval before using edit_selection. Stop if the target is ambiguous or the selection changes. Check pdf_status after editing.</blockquote>
+<aside><strong>MCP permits direct edits and compilation.</strong> The built-in Review setting does not intercept external tools. Share only with trusted clients. Switch to <strong>MCP Off</strong> to revoke access. Closing a tab ends current access but keeps its remembered setting.</aside>
+<h3>Verify the target and build</h3>
+<ul>
+<li>Match the stable <code>projectId</code> and current main path with <code>list_documents</code>. After reopening or granting access again, copy a fresh reference for the new <code>documentId</code>.</li>
+<li>Use <code>read_source</code> for the latest version, <code>edit_selection</code> for a selection, <code>edit_source</code> for an exact replacement or <code>show_source</code> to jump to a line.</li>
+<li>Edits normally save and compile. Run <code>build_pdf</code> for a separate build. Check <code>pdf_status</code> for <code>upToDate</code> set to <code>true</code> before using <code>read_pdf</code> to verify page text. Inspect diagnostics if the build failed.</li>
+</ul>
+</section>
+
+<section id="shortcuts" data-group="Reference" data-keywords="keyboard shortcuts Command Option Shift Return Escape Home tabs File Edit Manuscript Help Project Chat MCP">
+<h2>Keyboard shortcuts</h2>
+<p>In the native Mac window, <kbd>⌘</kbd> means Command, <kbd>⌥</kbd> means Option and <kbd>⇧</kbd> means Shift. Hold the keys in each combination together.</p>
+<h3>Projects and tabs</h3>
+<table>
+<thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><kbd>⌘N</kbd> / <kbd>⇧⌘N</kbd></td><td>New .tex file / new project</td></tr>
+<tr><td><kbd>⌘O</kbd> / <kbd>⇧⌘O</kbd></td><td>Open a .tex file / open a project</td></tr>
+<tr><td><kbd>⇧⌘I</kbd></td><td>Import a ZIP archive</td></tr>
+<tr><td><kbd>⌘0</kbd> / <kbd>⌘T</kbd></td><td>Go Home / return to the library to open another paper</td></tr>
+<tr><td><kbd>⌘↑</kbd></td><td>Go up one folder with the list focused</td></tr>
+<tr><td><kbd>⇧⌘[</kbd> / <kbd>⇧⌘]</kbd></td><td>Previous / next tab</td></tr>
+<tr><td><kbd>⌘W</kbd> / <kbd>⌘Q</kbd></td><td>Close selected tab / quit</td></tr>
+<tr><td><kbd>⌘,</kbd></td><td>Open Settings</td></tr>
+</tbody>
+</table>
+<h3>Editing and building</h3>
+<table>
+<thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><kbd>⌘B</kbd> / <kbd>⇧⌘B</kbd></td><td>Switch source files / manage project files</td></tr>
+<tr><td><kbd>⌘F</kbd> / <kbd>⌥⌘F</kbd></td><td>Find in the current file / find and replace. On Home, ⌘F searches projects.</td></tr>
+<tr><td><kbd>⌥⌘O</kbd> / <kbd>⇧⌘F</kbd></td><td>Open the outline / search manuscript sources</td></tr>
+<tr><td><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></td><td>Undo / redo</td></tr>
+<tr><td><kbd>⌘S</kbd></td><td>Save and compile the main document</td></tr>
+<tr><td><kbd>⌥⌘B</kbd></td><td>Start a build or stop the current one</td></tr>
+<tr><td><kbd>⌥⌘J</kbd></td><td>Jump to the PDF. Double-click PDF text to return to source.</td></tr>
+<tr><td><kbd>⌘R</kbd> / <kbd>⇧⌘R</kbd></td><td>Reveal current source / published PDF in Finder</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Leave History or close the outline or search panel</td></tr>
+</tbody>
+</table>
+<h3>Chat and MCP</h3>
+<table>
+<thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><kbd>⌥⌘A</kbd></td><td>Show or hide Project Chat below the PDF</td></tr>
+<tr><td><kbd>Return</kbd> / <kbd>⇧Return</kbd></td><td>Send a message / insert a line break</td></tr>
+<tr><td><kbd>⇧⌘C</kbd></td><td>Copy the manuscript reference when MCP is on</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="trouble" data-group="Reference" data-keywords="troubleshooting common questions FAQ errors permissions offline connection network install Gatekeeper macOS system requirements">
+<h2>Troubleshooting</h2>
+<h3>What do I need on a new Mac?</h3>
+<p>Use an Apple Silicon Mac running macOS 12 or later, the full <a href="https://tug.org/mactex/">MacTeX</a> distribution and Node.js 22 or newer. The app can also use an installed copy of VS Code for its background runtime. VS Code is required for compatibility mode.</p>
+<p>Drag LaTeX Desk from the DMG into Applications before opening it. This build is locally signed and has no Apple notarization. If macOS cannot verify the developer, verify the download source and consult <a href="https://support.apple.com/en-us/102445">Apple’s instructions for opening apps</a>.</p>
+<h3>Where did yesterday’s paper go?</h3>
+<p>Look in <strong>Recent…</strong>. An <strong>External</strong> entry is stored outside the library. Open it in place or <a href="#organize">move the project into the library</a> after checking the entire folder.</p>
+<h3>Why does Home say Library unavailable?</h3>
+<p>Reconnect the drive and make sure cloud files are downloaded. Click <strong>Reconnect Library…</strong> and choose the original library folder. This restores access without moving files. For external papers, reopen the item in Recent and choose the original project folder when prompted. Check <strong>System Settings → Privacy &amp; Security → Files &amp; Folders</strong> for Documents access.</p>
+<h3>Why does the PDF look old after saving?</h3>
+<p><strong>Saved</strong> confirms the source is on disk. Press <kbd>⌘S</kbd> to build and wait for <strong>PDF up to date</strong>. If the build fails, inspect the first error in <strong>Log</strong>. Verify the selected manuscript and press <kbd>⇧⌘R</kbd> to <a href="#build">locate the PDF</a>.</p>
+<h3>How do I recover an accidental edit?</h3>
+<p>Use <kbd>⌘Z</kbd> for recent changes. After a batch of project edits, use <strong>Undo last change</strong> in chat. For older content, <a href="#history">compare revisions in History</a> and check the filename before restoring.</p>
+<h3>Why is my model missing or my request failing?</h3>
+<p>Some services allow writing but do not list models. Check the exact ID, key permissions, available quota and protocol in <a href="#models">AI Writing</a>. If a request returns a web page, verify the final HTTPS endpoint and any proxy. Avoid login pages, redirects and URLs with query parameters. If selection edits work but Project Chat reports invalid JSON, try a smaller task or a model that reliably returns structured JSON.</p>
+<h3>Why can’t Codex find the paper?</h3>
+<p>Check that the target tab is open and shows <strong>MCP On</strong>. Verify that <code>latex-desk</code> is enabled in the external client’s MCP settings and restart the service if needed. Copy a fresh reference with <kbd>⇧⌘C</kbd> and <a href="#mcp">confirm the target in Codex</a>.</p>
+</section>
+</main>
+<footer><a id="earlier"></a><a id="later"></a></footer>
+<div id="zoom" role="dialog" aria-label="Enlarged screenshot" aria-modal="true" hidden><button aria-label="Close screenshot">×</button><img alt=""></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const main = document.querySelector('main'), rail = $('rail'), nav = document.querySelector('nav');
+const topics = Array.from(main.querySelectorAll('section')), q = $('query'), hits = $('hits');
+const titles = {
+  start:'Quick start', library:'Open and import', organize:'Organize and move', files:'Project files',
+  editor:'Edit and search', build:'Build and preview', history:'Version history', chat:'Project Chat', models:'Models and APIs',
+  mcp:'Codex and MCP', shortcuts:'Keyboard shortcuts', trouble:'Troubleshooting'
+};
+const paths = {
+  start:'M3 4h6l3 2 3-2h6v15h-6l-3 2-3-2H3zM12 6v15',
+  library:'M3 6h7l2 2h9v12H3zM3 6V4h7l2 2h8v2',
+  organize:'M4 5h6v5H4zM14 5h6v5h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  files:'M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5',
+  editor:'M4 16 16 4l4 4L8 20l-5 1zM14 6l4 4M14 20h7',
+  build:'M3 4h18v14H3zM12 18v3M8 21h8M7 9h10M7 13h6',
+  history:'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l4 2',
+  chat:'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
+  models:'M4 6h4m4 0h8M4 12h10m4 0h2M4 18h6m4 0h6M8 4h4v4H8zM14 10h4v4h-4zM10 16h4v4h-4z',
+  mcp:'M9 15l6-6M10 7l2-2a5 5 0 0 1 7 7l-2 2M7 10l-2 2a5 5 0 0 0 7 7l2-2',
+  shortcuts:'M2 5h20v14H2zM6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8',
+  trouble:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 17h.05'
+};
+const icon = id => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[id]+'"/></svg>';
+let group, active = 'start', trail = [], cursor = -1, size = 16;
+const sections = topics.map(el => {
+  if (el.dataset.group !== group) {
+    group = el.dataset.group;
+    const title = document.createElement('p');
+    title.textContent = group;
+    nav.append(title);
+  }
+  const link = document.createElement('a');
+  link.href = '#'+el.id;
+  link.innerHTML = icon(el.id)+titles[el.id];
+  nav.append(link);
+  return {el, link, name:el.querySelector('h2').textContent,
+    text:el.textContent.replace(/\s+/g,' ').trim(), keys:titles[el.id]+' '+el.dataset.keywords};
+});
+for(const link of document.querySelectorAll('.links a')) link.insertAdjacentHTML('afterbegin',icon(link.hash.slice(1)));
+const footer = document.querySelector('footer');
+function adjacent(id, topic, left) {
+  const link = $(id);
+  link.hidden = !topic;
+  if (!topic) return;
+  link.href = '#'+topic.id;
+  link.textContent = left ? '‹  '+titles[topic.id] : titles[topic.id]+'  ›';
+}
+function clearHighlights() {
+  for (const tag of main.querySelectorAll('mark')) {
+    const parent = tag.parentNode;
+    tag.replaceWith(document.createTextNode(tag.textContent));
+    parent.normalize();
+  }
+}
+function highlight(node, word) {
+  const pos = node.data.toLowerCase().indexOf(word);
+  if (pos < 0) return;
+  const found = node.splitText(pos);
+  found.splitText(word.length);
+  const tag = document.createElement('mark');
+  tag.textContent = found.data;
+  found.replaceWith(tag);
+}
+function show(id, remember = true, word = '', offset = 0) {
+  const page = topics.find(el => el.id === id) || topics[0];
+  if (remember && trail[cursor]?.id !== page.id) {
+    if (cursor >= 0 && hits.hidden) trail[cursor].offset = window.scrollY;
+    trail.splice(++cursor, trail.length, {id:page.id, offset:0});
+  }
+  active = page.id;
+  $('chinese').href = "./USER_GUIDE.html#" + active;
+  if (/^https?:$/.test(location.protocol) && location.hash !== '#' + active) {
+    history.replaceState(null, '', '#' + active);
+  }
+  q.value = '';
+  hits.hidden = true;
+  main.hidden = footer.hidden = false;
+  clearHighlights();
+  for(const {el, link} of sections) {
+    el.hidden = el !== page;
+    if (el === page) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  $('prev').disabled = cursor <= 0;
+  $('next').disabled = cursor >= trail.length-1;
+  $('crumb').textContent = page.dataset.group+'  /  '+titles[active];
+  const i = topics.indexOf(page);
+  adjacent('earlier',topics[i-1],true);
+  adjacent('later',topics[i+1],false);
+  window.scrollTo(0,offset);
+  const currentLink = sections[i].link;
+  if (currentLink.offsetTop < nav.scrollTop || currentLink.offsetTop+currentLink.offsetHeight > nav.scrollTop+nav.clientHeight)
+    currentLink.scrollIntoView({block:'nearest'});
+  if (word) {
+    const walker = document.createTreeWalker(page,NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node => highlight(node, word));
+    page.querySelector('mark')?.scrollIntoView({block:'center'});
+  }
+}
+function travel(delta) {
+  if (!hits.hidden) { show(active,false); return; }
+  if (!trail[cursor+delta]) return;
+  trail[cursor].offset = window.scrollY;
+  cursor += delta;
+  const entry = trail[cursor];
+  show(entry.id,false,'',entry.offset);
+}
+$('prev').onclick = () => travel(-1);
+$('next').onclick = () => travel(1);
+function font(delta) {
+  size = Math.min(21,Math.max(14,size+delta));
+  document.documentElement.style.setProperty('--size',size+'px');
+  $('smaller').disabled = size === 14;
+  $('larger').disabled = size === 21;
+}
+$('smaller').onclick = () => font(-1);
+$('larger').onclick = () => font(1);
+function search() {
+  const word = q.value.trim().toLowerCase();
+  if (!word) { show(active,false,'',trail[cursor].offset); return; }
+  if(hits.hidden) trail[cursor].offset = window.scrollY;
+  hits.hidden = false;
+  main.hidden = footer.hidden = true;
+  hits.replaceChildren();
+  $('crumb').textContent = 'Search this guide';
+  $('prev').disabled = false;
+  $('next').disabled = true;
+  const matches = sections.filter(item => (item.text+' '+item.keys).toLowerCase().includes(word));
+  const title = document.createElement('h2');
+  title.textContent = matches.length ? matches.length + (matches.length === 1 ? ' matching topic' : ' matching topics') : 'No matching topics';
+  hits.append(title);
+  if (!matches.length) {
+    const tip = document.createElement('p');
+    tip.textContent = 'Try “add to library”, “custom API”, “compile” or a button name. Press Esc to return to the previous topic.';
+    hits.append(tip);
+  }
+  for (const item of matches) {
+    const link = document.createElement('a');
+    link.href = '#'+item.el.id;
+    link.textContent = item.name;
+    const p = document.createElement('p');
+    const start = Math.max(0,item.text.toLowerCase().indexOf(word)-32);
+    p.textContent = (start ? '…' : '')+item.text.slice(start,start+108)+'…';
+    highlight(p.firstChild,word);
+    link.append(p);
+    hits.append(link);
+  }
+  window.scrollTo(0,0);
+}
+window.focusSearch = () => { q.focus(); q.select(); };
+q.addEventListener('input',search);
+q.addEventListener('keydown',e => {
+  if (e.key==='Enter' && !e.isComposing && !hits.hidden) hits.querySelector('a')?.click();
+});
+document.addEventListener('click',e => {
+  const link = e.target.closest('a[href^="#"]');
+  if (!link) return;
+  e.preventDefault();
+  const word = hits.contains(link) ? q.value.trim().toLowerCase() : '';
+  q.blur();
+  show(link.hash.slice(1),true,word);
+});
+const zoom = $('zoom');
+let origin;
+for (const button of document.querySelectorAll('figure button')) {
+  button.onclick = () => {
+    origin = button;
+    const image = zoom.querySelector('img');
+    image.src = button.querySelector('img').src;
+    image.alt = button.querySelector('img').alt;
+    zoom.hidden = false;
+    zoom.scrollTo(0,0);
+    zoom.querySelector('button').focus();
+  };
+}
+zoom.onclick = () => { zoom.hidden = true; origin?.focus(); };
+document.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.key === 'Escape') {
+    if (!zoom.hidden) zoom.click();
+    else { e.preventDefault(); q.blur(); if (!hits.hidden) show(active,false,'',trail[cursor].offset); else clearHighlights(); }
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='f') {
+    e.preventDefault(); window.focusSearch();
+  }
+});
+document.body.classList.add('enhanced');
+rail.hidden = false;
+window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+show(location.hash.slice(1));
+</script>
+</body>
+</html>

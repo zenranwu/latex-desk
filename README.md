@@ -1,32 +1,46 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="88" alt="白纸与蓝色笔尖上的 TeX">
+  <img src="docs/images/icon.png" width="104" alt="">
 </p>
 <h1 align="center">LaTeX Desk</h1>
-<p align="center">在 Mac 上写 LaTeX。把正文和补充材料放在相邻标签里，边写边看 PDF，随时回看改过的句子。</p>
 <p align="center">
-  <strong><a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/LaTeX-Desk-0.6.4-arm64.dmg">下载 0.6.4 · Apple Silicon</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/LaTeX-Desk-Examples-0.6.4.zip">下载示例项目</a>
-  &nbsp; · &nbsp; <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.4">更新说明与校验值</a>
+  <strong>在 Mac 上写论文，源码、PDF 和 AI 助手同屏。</strong><br>
+  本地项目库 · 自动保存 · 版本对比 · 可选 AI 审阅
+</p>
+<p align="center">
+  <strong>简体中文</strong>　·　<a href="README.en.md">English</a>
+</p>
+<p align="center">
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg"><strong>↓ 下载 Mac 版 0.6.8</strong></a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip">三个示例项目</a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8">更新说明</a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt">SHA-256</a>
+</p>
+<p align="center">
+  Apple Silicon　·　macOS 12+　·　MacTeX　·　Node.js 22+
 </p>
 
-> **0.6.8 源码更新**　PDF 和 AI 可以同时查看。项目库按文件夹逐层浏览，支持拖动项目和调整侧栏顺序。上方的 0.6.4 安装包不含这些更新。体验新版请参阅[从源码构建](#从源码构建)。
+![在 LaTeX Desk 里编辑光学示例，右侧 PDF 显示透射曲线。](docs/images/writing.png)
 
-![Cavity optics 示例。正文和补充材料各有一个标签，左侧是 LaTeX 源码，右侧是编译后的公式和透射曲线。](docs/images/writing.png)
+<p align="center">
+  <a href="docs/index.html">交互演示源码</a>　·
+  <a href="docs/USER_GUIDE.html">图文手册源码</a>　·
+  <a href="examples/README.md">示例操作说明</a>
+</p>
 
 ## 打开第一篇稿件
 
-需要 **Apple Silicon Mac、macOS 12 或更高版本、完整的 [MacTeX](https://tug.org/mactex/) 和 [Node.js 22+](https://nodejs.org/)**。默认使用原生 macOS 窗口，编辑、编译和查看历史都可以离线完成，无需 AI 账号。
+需要一台运行 **macOS 12 或更高版本的 Apple Silicon Mac**，并安装完整的 [MacTeX](https://tug.org/mactex/) 和 [Node.js 22 或更高版本](https://nodejs.org/)。原生编辑器支持离线写作、编译和查看历史，无需 AI 账号。
 
-1. 打开 DMG，把 **LaTeX Desk** 拖入“应用程序”。升级前先保存稿件并退出旧版。首次使用默认项目库时，允许应用访问“文稿”文件夹。
-2. 在首页点击 **Import ZIP**，直接选择[示例包](https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/LaTeX-Desk-Examples-0.6.4.zip)，无需解压。已有项目可点 **Open .tex…** 打开主文件。
+1. 打开 [0.6.8 安装包（build 23）](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg)，把 **LaTeX Desk** 拖入“应用程序”。升级前先保存稿件并退出旧版。首次使用默认项目库时，允许应用访问“文稿”文件夹。
+2. 在首页点击 **Import ZIP**，直接选择[示例项目包](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip)，无需解压。已有项目可点 **Open .tex…** 打开主文件。
 3. 打开 **Cavity optics** 的 `main.tex`，核对来源并确认信任。修改图注，停笔约一秒会自动保存。按 **⌘S** 重新编译，看到 **PDF up to date** 后双击 PDF 中的图注，即可跳回源码。
 
-[三个示例的操作说明](examples/README.md) · 应用内的 **Help → User Guide** 提供可搜索的中文图文手册，按 **⌘F** 可以查找按钮名。
+可跟着[三个示例的操作说明](examples/README.md)练习。应用内的 **Help → User Guide** 提供中文图文手册，按 **⌘F** 可以查找英文按钮名。
 
 <details>
 <summary>安装包校验、运行环境与兼容模式</summary>
 
-安装包采用 ad-hoc 签名，尚未经过 Apple 公证。可将 DMG、示例 ZIP 和 [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.4/SHA256SUMS.txt) 下载到同一文件夹，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt`。
+安装包采用 ad hoc 签名，尚未经过 Apple 公证。将 DMG、示例 ZIP 和 [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt) 下载到同一文件夹，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt` 即可校验两个下载文件。
 
 应用会在 `/opt/homebrew/bin/node` 或 `/usr/local/bin/node` 查找 Node.js，也可使用本机 VS Code 的后台 Node 运行时。安装包不包含 MacTeX、Node.js 或 VS Code。
 
@@ -36,21 +50,26 @@
 
 ## 同一个项目，分别编译正文和补充材料
 
-点 **All projects** 回到项目库顶层。进入文件夹，单击稿件标题打开正文。按 **⌘0** 或点窗口左上角的小房子回到首页，就能打开同一项目的 `supplement.tex`。两个标签分别保留光标和 PDF 位置。首页顶部也能切回已打开的稿件。点击 Dock 图标会回到离开时的页面。点标签上的 **×** 可关闭稿件，包括最后一篇。
+**All projects** 把项目库各层文件夹里的稿件列在同一张表中。找到 **Cavity optics**，在 **Main file** 为 `main.tex` 的一行点击标题。按 **⌘0** 或点左上角的小房子回到首页，再打开同一项目的 `supplement.tex`。两个标签分别保留光标和 PDF 位置。
 
-![主列表显示示例文件夹与稿件，左侧显示目录树与标签，顶部保留两篇已打开的稿件。](docs/images/library.png)
+回到首页后，仍可从顶部标签切回已打开的稿件。点标签上的 **×** 可关闭稿件，包括最后一篇。点击 Dock 图标会回到离开时的页面。
+
+<p align="center">
+  <img src="docs/images/library-all.png" width="49%" alt="All projects 把项目库中各层文件夹的稿件合在一张表里。">
+  <img src="docs/images/library.png" width="49%" alt="Library root 按磁盘目录逐层浏览，先显示子文件夹，再列出当前层的稿件。">
+</p>
 
 | 想做什么 | 在哪里操作 |
 | --- | --- |
 | 从 Overleaf 迁入 | 下载源码，在目标文件夹点 **Import ZIP**。支持单个项目、多个 ZIP 和批量导出包。重名时新建独立目录。 |
 | 给正文和补充材料分别取名 | 右键稿件，选 **Rename Manuscript…**。改名后，标签只显示新标题。要一起改名可勾选 **Apply to all**。源文件名及引用保持不变。 |
-| 更改整个项目的文件夹名 | 选 **Rename Folder…**。这会改动磁盘上的目录名，已设置的稿件标题会保留。 |
+| 给磁盘上的文件夹改名 | 在侧栏或列表中右键文件夹，选 **Rename Folder…**。应用会保存并关闭受影响的标签，保留目录内各项目的历史、自定义标题和 MCP 授权。要改某个项目自身的文件夹名，可右键稿件选同一命令。 |
 | 查看修改时间 | **Last modified** 最近七天按分钟、小时或天显示，悬停可查看完整时间。 |
-| 整理已有稿件 | 在 **Recent…** 右键项目，或在编辑器点 **Add to Library…**。确认后会移动**整个项目文件夹**，请先核对目录。仅打开外部稿件不会移动它。 |
-| 浏览文件夹 | 右侧列表先显示子文件夹，再列出当前目录的稿件。点标题旁的箭头返回上一级。**⌘F** 可搜索当前目录及子目录。 |
-| 拖动项目 | 把稿件拖到列表或侧栏的文件夹，拖到 **All projects** 可移回顶层。确认前请核对目标路径，正文和补充材料若共用项目文件夹，会一起移动。 |
+| 把已有项目加入库 | 在 **Recent…** 中右键项目，选 **Add to Library**，或在编辑器点 **Add to Library…**。确认后会移动**整个项目文件夹**，请先核对目录。仅打开外部稿件不会移动它。 |
+| 浏览文件夹 | 点 **Folders → Library root** 进入项目库根目录。列表先显示子文件夹，再列出当前目录的稿件。点标题旁的箭头返回上一级。**⌘F** 可搜索当前目录及子目录。 |
+| 拖动项目 | 把稿件拖到列表或侧栏的文件夹，拖到 **Library root** 可移回顶层。确认前请核对目标路径。正文和补充材料若共用项目文件夹，会一起移动。 |
 | 调整顺序 | 在左侧上下拖动同级文件夹或标签。顺序会自动保存，主列表里的文件夹也会跟着排序。 |
-| 创建、整理和复制 | 用 **Folders +** 新建目录，**New project** 新建稿件。右键项目可移动、重命名、复制、打标签或移入 **Trash**。副本拥有独立历史和授权。 |
+| 创建、整理和复制 | 点 **Folders** 旁的 **+** 新建目录，点 **New project** 新建稿件。右键项目可移动、复制、打标签或移入 **Trash**。副本有独立的历史和授权。从废纸篓恢复项目后，MCP 共享保持关闭。 |
 | 管理项目里的文件 | **⇧⌘B** 打开 **Project Files**，可新建文件、创建子目录、复制和粘贴。 |
 | 更改库的位置 | 默认目录是 `~/Documents/LaTeX Projects`。在 **Settings** 确认后，整个库连同目录和废纸篓一起移动。项目和整库移动限同一磁盘卷。 |
 
@@ -109,13 +128,13 @@
 
 | 方式 | 准备工作 |
 | --- | --- |
-| **Codex**（默认） | 在本机安装 Codex 并[使用 ChatGPT 登录](https://developers.openai.com/codex/auth)。使用这一路径无需填写 API 密钥。 |
-| **OpenAI API** | 输入密钥，点 **Models… → Choose…** 选择支持 Responses 的模型并保存。已有密钥时，打开该页会自动加载模型列表。查询不发送稿件。 |
+| **Codex**（默认） | 在本机安装 Codex 并[使用 ChatGPT 登录](https://developers.openai.com/codex/auth)。使用 Codex 额度，无需填写 API 密钥。 |
+| **OpenAI API** | 输入密钥，点 **Models… → Choose…** 选择支持 Responses 的模型并保存。已有密钥时，打开该页会自动加载模型列表。查询不发送稿件。OpenAI API 单独计费。 |
 | **DeepSeek** | 填写该服务的密钥和模型名。应用直接请求所选 API。 |
 | **Custom API** | 填写受信任的端点、协议、模型名和服务要求的密钥。支持 Chat Completions、Responses 和 Anthropic Messages。服务支持模型列表时可点 **Models…**。 |
 
 - API 模式无需安装 Codex 或启用 MCP。密钥保存在 macOS 钥匙串。一次项目任务可能发起多次请求，费用与用量取决于所选服务。
-- 打开面板不会发送稿件。选区操作只发送指令和选区。项目对话按项目和服务确认授权，可按需发送相对文件名、项目源码和文本、编译诊断及 PDF 文字。在 **… → Forget Project Access** 撤销授权。
+- 打开面板不会发送稿件。选区操作只发送指令和选区。项目对话按项目、服务和模型分别确认授权，可按需发送相对文件名、项目源码和文本、编译诊断及 PDF 文字。在 **… → Forget Project Access** 撤销授权。
 - **Automatic** 允许项目助手直接写入并编译。选区建议仍需点击 **Apply**。助手编译时禁用项目脚本和 shell escape。依赖自定义编译流程的稿件请再按 **⌘S** 核对。
 
 </details>
@@ -152,7 +171,9 @@
 
 ## 从源码构建
 
-需要 Apple Silicon Mac、Xcode Command Line Tools、Python 3（含 pip）和本地的 LaTeX Workshop **10.19.0**。首次构建会在 `build/speech/` 下载并缓存 CMake、whisper.cpp 及约 574 MB 的多语言 Whisper Turbo 模型。构建脚本校验源码包和模型的 SHA-256，生成的应用可离线听写。已经在默认扩展目录安装该版本时，运行 `./build.sh` 和 `./package-dmg.sh` 即可。也可用 VS Code CLI 安装到独立目录。
+需要 Apple Silicon Mac、Xcode Command Line Tools、Python 3（含 pip）和本地的 LaTeX Workshop **10.19.0**。首次构建会在 `build/speech/` 下载并缓存 CMake、whisper.cpp 及约 574 MB 的多语言 Whisper Turbo 模型。构建脚本校验源码包和模型的 SHA-256，生成的应用可离线听写。
+
+如果默认扩展目录已安装该版本，依次运行 `./build.sh` 和 `./package-dmg.sh` 即可。也可用 VS Code CLI 安装到独立目录。
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \

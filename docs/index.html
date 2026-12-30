@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在 Mac 上整理、编译和修订 LaTeX 论文。A native LaTeX editor for macOS with PDF preview, local history and optional AI review.">
+  <title>LaTeX Desk · Mac 上的 LaTeX 写作工具</title>
+  <link rel="icon" href="images/icon.png">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="m5 19 14-14M7 5h12v12"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="git" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .6A11.7 11.7 0 0 0 8.3 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8 0-.8 0-.8 1.2.1 1.9 1.2 1.9 1.2 1 1.9 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.3 1.2-3.2-.1-.3-.5-1.5.2-3.1 0 0 1-.3 3.2 1.2a11.6 11.6 0 0 1 5.9 0c2.2-1.5 3.2-1.2 3.2-1.2.7 1.6.3 2.8.2 3.1.7.9 1.2 1.9 1.2 3.2 0 4.5-2.8 5.5-5.4 5.8.5.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></symbol>
+    <symbol id="page" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16M5 9h4m-4 3h3"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7zm0 2h20"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 2 8M12 7v6l4 2"/></symbol>
+    <symbol id="ai" viewBox="0 0 24 24"><path d="M10 5c-.7 5.5-2.3 7-8 8 5.7 1 7.3 2.5 8 8 .9-5.5 2.3-7 8-8-5.7-1-7-2.5-8-8Zm8-3v6m-3-3h6m-2 12v5m-2.5-2.5h5"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  </svg>
+  <header>
+    <div class="bar wrap">
+      <a class="brand" href="#top"><img src="images/icon.png" width="44" height="44" alt="">LaTeX Desk</a>
+      <nav id="links">
+        <a href="#tour" data-en="Tour">功能导览</a>
+        <a href="#example" data-en="Examples">示例项目</a>
+        <a href="#install" data-en="Installation">安装指南</a>
+        <a href="#guide" data-en="User guide">使用手册</a>
+      </nav>
+      <div class="utilities">
+        <a class="github" href="https://github.com/zenranwu/latex-desk" aria-label="GitHub"><svg><use href="#git"/></svg></a>
+        <div class="languages" aria-label="Language">
+          <button id="zh" lang="zh-CN" aria-pressed="true">中文</button>
+          <button id="en" lang="en" aria-pressed="false">EN</button>
+        </div>
+        <button class="menu" aria-label="Menu" aria-controls="links" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="top">
+    <section class="hero">
+      <div class="waves" aria-hidden="true">
+        <svg viewBox="0 0 1600 700" preserveAspectRatio="none" id="waves">
+          <defs><linearGradient id="spectrum"><stop stop-color="#3285ed"/><stop offset=".46" stop-color="#635dce"/><stop offset="1" stop-color="#00ad9f"/></linearGradient></defs>
+        </svg>
+      </div>
+      <div class="intro wrap">
+        <h1 aria-label="LaTeX Desk"><span class="tex">L<span class="sup">A</span>T<span class="sub">E</span>X</span> Desk</h1>
+        <p data-en="Write LaTeX on your Mac, with the PDF and your AI assistant in view.">在 Mac 上写论文，源码、PDF 和 AI 助手同屏。</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg">
+            <svg><use href="#download"/></svg><span data-en="Download for Mac">下载 Mac 版</span>
+          </a>
+          <a class="secondary" href="#example"><span data-en="Explore an example">体验示例</span><svg><use href="#arrow"/></svg></a>
+        </div>
+        <div class="requirements"><a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8">v0.6.8</a><span>Apple Silicon</span><span>macOS 12+</span><a href="#install" data-en="Requirements">安装要求</a></div>
+      </div>
+      <div class="showcase wrap" id="tour">
+        <div class="switch" role="group" aria-label="LaTeX Desk">
+          <button data-view="writing" aria-pressed="true"><svg><use href="#page"/></svg><span data-en="Editor">写作与排版</span></button>
+          <button data-view="library" aria-pressed="false"><svg><use href="#folder"/></svg><span data-en="Library">项目库</span></button>
+          <button data-view="writing-split" aria-pressed="false"><svg><use href="#ai"/></svg><span data-en="AI review">AI 助手</span></button>
+          <button data-view="history" aria-pressed="false"><svg><use href="#history"/></svg><span data-en="History">版本历史</span></button>
+        </div>
+        <figure>
+          <button class="screen zoomable" aria-label="Zoom">
+            <img src="images/writing.png" alt="LaTeX 源码和编译后的 PDF" width="2540" height="1492" fetchpriority="high">
+            <span class="expand"><svg><use href="#zoom"/></svg></span>
+          </button>
+          <figcaption aria-live="polite"><span id="caption">停笔约一秒自动保存。按 ⌘S 编译，双击 PDF 中的文字跳回相应源码。</span>
+            <a class="jump" href="USER_GUIDE.html#editor" data-guide="editor"><span data-en="View guide">查看操作</span><svg><use href="#arrow"/></svg></a>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="example wrap" id="example">
+      <div class="copy">
+        <p class="label" data-en="Interactive example">交互示例</p>
+        <h2 data-en="Move a peak with one line of LaTeX.">改一行源码，移动一个峰。</h2>
+        <p data-en="Change the frequency shift in the Cavity optics sample. The green peak moves while the dashed reference stays put. This browser demo plots the same equation as the TikZ source.">拖动滑块，观察绿色透射峰如何移动，紫色虚线是固定的参考峰。网页按示例中的 TikZ 公式绘图。</p>
+        <p data-en="To see the typeset figure, import the ZIP in LaTeX Desk. Open Cavity optics, edit figures/response.tex and press ⌘S.">下载示例包，用 Import ZIP 导入。在 Cavity optics 中修改 figures/response.tex，按 ⌘S 查看编译后的图。</p>
+        <a class="jump" href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip"><svg><use href="#download"/></svg><span data-en="Download all three projects (.zip)">下载三个示例项目（ZIP）</span></a>
+      </div>
+      <div class="experiment">
+        <div class="file"><svg><use href="#page"/></svg>figures/response.tex</div>
+        <div class="source"><span>2</span><code>\def\shiftMHz{<output for="shift" id="value">1.4</output>}</code><button id="reset" data-en="Reset">重置</button></div>
+        <div class="chart">
+          <svg id="plot" viewBox="0 0 500 210" role="img" aria-label="Transmission vs detuning in MHz">
+            <g id="axis"></g>
+            <path id="area"/><path id="reference"/><path id="tuned"/>
+          </svg>
+          <div class="slider"><label for="shift" data-en="Shift">频移</label><input type="range" min="0" max="3.5" step=".1" value="1.4" id="shift"><output for="shift" id="mhz">1.4 MHz</output></div>
+        </div>
+      </div>
+    </section>
+    <section class="features">
+      <div class="wrap">
+        <div class="feature-row">
+          <div class="copy">
+            <p class="label" data-en="Local library">本地项目库</p>
+            <h2 data-en="Two manuscripts, one project.">一套项目，两份稿件。</h2>
+            <p data-en="Keep the main paper and supplement in separate tabs with their own PDFs. All projects lists every manuscript across folders. Choose Library root to browse the folders on disk.">正文和补充材料共用图片和参考文献，各有独立标签和 PDF。All projects 平铺全部稿件，Library root 按磁盘目录显示。</p>
+            <p data-en="Drag a manuscript onto a folder to move its whole project. Right-click a folder in the sidebar to rename it.">拖动稿件到目标文件夹，确认后移动整个项目。右键点侧栏里的文件夹即可改名。</p>
+            <a class="jump" href="USER_GUIDE.html#organize" data-guide="organize"><span data-en="Organize projects">整理项目</span><svg><use href="#arrow"/></svg></a>
+          </div>
+          <div class="library">
+            <div class="viewmode"><button aria-pressed="true" data-library="library-all">All projects</button><button aria-pressed="false" data-library="library">Library root</button></div>
+            <button class="zoomable crop" aria-label="Zoom"><img src="images/library-all.png" alt="All projects" loading="lazy"><span class="expand"><svg><use href="#zoom"/></svg></span></button>
+          </div>
+        </div>
+        <div class="feature-row reverse">
+          <div class="copy">
+            <p class="label" data-en="Optional AI tools">可选的 AI 助手</p>
+            <h2 data-en="Check every change before it lands.">改稿之前，先看差异。</h2>
+            <p data-en="Polish a selection or ask the assistant to check terminology across files. In Review mode, approve the proposed changes together, then check the rebuilt PDF.">框选一段就能润色、精简或翻译。也可以让助手检查整篇论文的术语，在 Review 模式下一次核对多处修改，确认后再写入、编译。</p>
+            <p data-en="Choose Codex or a compatible API. Dictation runs on your Mac. Project chat may send source, build messages and PDF text to the service you authorize.">可选 Codex 或兼容的 API。听写在本机完成。项目对话经授权后，可向所选服务发送源码、编译信息与 PDF 文字。</p>
+            <a class="jump" href="USER_GUIDE.html#chat" data-guide="chat"><span data-en="Review an edit">查看改稿流程</span><svg><use href="#arrow"/></svg></a>
+          </div>
+          <button class="revision zoomable" aria-label="Zoom"><img src="images/selection-review.png" loading="lazy" alt="Polish · Changes · Apply"><span class="expand"><svg><use href="#zoom"/></svg></span></button>
+        </div>
+      </div>
+    </section>
+    <section class="wrap install" id="install">
+      <p class="label" data-en="Installation">安装指南</p>
+      <h2 data-en="Set up your Mac.">在 Mac 上开始写作。</h2>
+      <ol>
+        <li><h3 data-en="Check your Mac">检查系统</h3><p data-en="Use an Apple Silicon Mac running macOS 12 or later. Install the full MacTeX distribution and Node.js 22 or later.">需要 Apple Silicon Mac 和 macOS 12 或更新版本。请安装完整版 MacTeX 和 Node.js 22 或更新版本。</p><a href="https://tug.org/mactex/">MacTeX ↗</a>　<a href="https://nodejs.org/">Node.js ↗</a></li>
+        <li><h3 data-en="Install LaTeX Desk">安装 LaTeX Desk</h3><p data-en="Verify the DMG, open it and drag LaTeX Desk to Applications. This build is ad-hoc signed and has not been notarized by Apple.">核对 DMG 校验值，打开后将应用拖入“应用程序”。此版本使用临时签名，尚未经过 Apple 公证。</p><a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt">SHA-256 ↗</a></li>
+        <li><h3 data-en="Open a project">打开项目</h3><p data-en="Choose Import ZIP or Open .tex, then press ⌘S to build. Compile only projects you trust. Editing and preview work offline.">点 Import ZIP 或 Open .tex，按 ⌘S 编译。请只编译你信任的项目。编辑和 PDF 预览可离线使用。</p><a href="USER_GUIDE.html#start" data-guide="start" data-en="First manuscript →">写第一篇稿件 →</a></li>
+      </ol>
+    </section>
+    <section id="guide">
+      <div class="wrap manual">
+        <div class="copy">
+          <p class="label" data-en="User guide">使用手册</p>
+          <h2 data-en="What would you like to do?">想做什么？</h2>
+          <label class="find"><svg><use href="#search"/></svg><input type="search" id="query" placeholder="搜索手册，例如「导入」「编译」「MCP」" aria-label="Search guide"></label>
+          <a class="jump" href="USER_GUIDE.html" data-guide="start"><span data-en="Read the full guide">打开完整手册</span><svg><use href="#out"/></svg></a>
+        </div>
+        <div id="topics" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><a class="brand" href="#top"><img src="images/icon.png" alt="" width="34" height="34">LaTeX Desk</a>
+    <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8" data-en="Release notes">更新说明</a>
+    <a href="https://github.com/zenranwu/latex-desk/issues" data-en="Report an issue">反馈问题</a>
+    <a href="https://github.com/zenranwu/latex-desk/blob/main/LICENSE">MIT</a>
+    <a href="https://github.com/zenranwu/latex-desk">GitHub ↗</a>
+  </footer>
+  <dialog id="lightbox" aria-label="Preview"><button aria-label="Close">×</button><img alt=""></dialog>
+</body>
+</html>
