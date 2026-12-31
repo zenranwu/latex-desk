@@ -7,7 +7,7 @@
   <title>LaTeX Desk · Mac 上的 LaTeX 写作工具</title>
   <link rel="icon" href="images/icon.png">
   <link rel="stylesheet" href="site.css">
-  <script src="site.js" defer></script>
+  <script src="site.js?v=0.6.9" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -53,12 +53,12 @@
         <h1 aria-label="LaTeX Desk"><span class="tex">L<span class="sup">A</span>T<span class="sub">E</span>X</span> Desk</h1>
         <p data-en="Write LaTeX on your Mac, with the PDF and your AI assistant in view.">在 Mac 上写论文，源码、PDF 和 AI 助手同屏。</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg">
+          <a class="primary" href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-0.6.9-arm64.dmg">
             <svg><use href="#download"/></svg><span data-en="Download for Mac">下载 Mac 版</span>
           </a>
           <a class="secondary" href="#example"><span data-en="Explore an example">体验示例</span><svg><use href="#arrow"/></svg></a>
         </div>
-        <div class="requirements"><a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8">v0.6.8</a><span>Apple Silicon</span><span>macOS 12+</span><a href="#install" data-en="Requirements">安装要求</a></div>
+        <div class="requirements"><a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.9">v0.6.9</a><span>Apple Silicon</span><span>macOS 12+</span><a href="#install" data-en="Requirements">安装要求</a></div>
       </div>
       <div class="showcase wrap" id="tour">
         <div class="switch" role="group" aria-label="LaTeX Desk">
@@ -72,7 +72,7 @@
             <img src="images/writing.png" alt="LaTeX 源码和编译后的 PDF" width="2540" height="1492" fetchpriority="high">
             <span class="expand"><svg><use href="#zoom"/></svg></span>
           </button>
-          <figcaption aria-live="polite"><span id="caption">停笔约一秒自动保存。按 ⌘S 编译，双击 PDF 中的文字跳回相应源码。</span>
+          <figcaption aria-live="polite"><span id="caption">停笔约一秒自动保存，按 ⌘S 编译。双击 PDF 文字定位源码。点图号跳转后，按 ⌘[ 返回原处，按 ⌘] 前进。</span>
             <a class="jump" href="USER_GUIDE.html#editor" data-guide="editor"><span data-en="View guide">查看操作</span><svg><use href="#arrow"/></svg></a>
           </figcaption>
         </figure>
@@ -84,7 +84,7 @@
         <h2 data-en="Move a peak with one line of LaTeX.">改一行源码，移动一个峰。</h2>
         <p data-en="Change the frequency shift in the Cavity optics sample. The green peak moves while the dashed reference stays put. This browser demo plots the same equation as the TikZ source.">拖动滑块，观察绿色透射峰如何移动，紫色虚线是固定的参考峰。网页按示例中的 TikZ 公式绘图。</p>
         <p data-en="To see the typeset figure, import the ZIP in LaTeX Desk. Open Cavity optics, edit figures/response.tex and press ⌘S.">下载示例包，用 Import ZIP 导入。在 Cavity optics 中修改 figures/response.tex，按 ⌘S 查看编译后的图。</p>
-        <a class="jump" href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip"><svg><use href="#download"/></svg><span data-en="Download all three projects (.zip)">下载三个示例项目（ZIP）</span></a>
+        <a class="jump" href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-Examples-0.6.9.zip"><svg><use href="#download"/></svg><span data-en="Download all three projects (.zip)">下载三个示例项目（ZIP）</span></a>
       </div>
       <div class="experiment">
         <div class="file"><svg><use href="#page"/></svg>figures/response.tex</div>
@@ -117,7 +117,7 @@
           <div class="copy">
             <p class="label" data-en="Built-in AI assistant">内置 AI 写作助手</p>
             <h2 data-en="Review edits beside your PDF.">对照 PDF，直接在编辑器里改稿。</h2>
-            <p data-en="Click AI to open chat below the PDF. Polish a selection or ask the assistant to check terminology across files. In Review mode, inspect all proposed edits together before applying them and recompiling.">点 AI，在 PDF 下方打开对话。选中一段就能润色、精简或翻译，也可以直接让助手核对整篇论文的术语。用 Review 一次看完多处修改，确认后再写入、编译。</p>
+            <p data-en="Click AI to open chat below the PDF. Select a passage to polish, shorten or translate it. Changes highlights additions and deletions before you click Apply. For a project-wide review, check all edits together before applying them and recompiling.">点 AI，在 PDF 下方打开对话。选中一段就能润色、精简或翻译。默认打开 Changes，红色标出删减，绿色标出新增，点 Apply 才替换原文。审阅全文时，用 Review 一次核对多处修改，确认后再写入、编译。</p>
             <p data-en="Connect Codex or a compatible API. No MCP setup is needed. You choose which service may read project files, build messages and PDF text.">内置助手可连接 Codex 或兼容的 API，无需配置 MCP。由你决定是否允许所选服务读取项目源码、编译信息和 PDF 文字。</p>
             <a class="jump" href="USER_GUIDE.html#chat" data-guide="chat"><span data-en="Review an edit">查看改稿流程</span><svg><use href="#arrow"/></svg></a>
             <a class="jump" href="#mcp"><span data-en="Working in Codex? Use MCP">在外部对话中使用 MCP</span><svg><use href="#arrow"/></svg></a>
@@ -151,7 +151,7 @@
       <h2 data-en="Set up your Mac.">在 Mac 上开始写作。</h2>
       <ol>
         <li><h3 data-en="Check your Mac">检查系统</h3><p data-en="Use an Apple Silicon Mac running macOS 12 or later. Install the full MacTeX distribution and Node.js 22 or later.">需要 Apple Silicon Mac 和 macOS 12 或更新版本。请安装完整版 MacTeX 和 Node.js 22 或更新版本。</p><a href="https://tug.org/mactex/">MacTeX ↗</a>　<a href="https://nodejs.org/">Node.js ↗</a></li>
-        <li><h3 data-en="Install LaTeX Desk">安装 LaTeX Desk</h3><p data-en="Verify the DMG, open it and drag LaTeX Desk to Applications. This build is ad-hoc signed and has not been notarized by Apple.">核对 DMG 校验值，打开后将应用拖入“应用程序”。此版本使用临时签名，尚未经过 Apple 公证。</p><a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt">SHA-256 ↗</a></li>
+        <li><h3 data-en="Install LaTeX Desk">安装 LaTeX Desk</h3><p data-en="Verify the DMG, open it and drag LaTeX Desk to Applications. This build is ad-hoc signed and has not been notarized by Apple.">核对 DMG 校验值，打开后将应用拖入“应用程序”。此版本使用临时签名，尚未经过 Apple 公证。</p><a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/SHA256SUMS.txt">SHA-256 ↗</a></li>
         <li><h3 data-en="Open a project">打开项目</h3><p data-en="Choose Import ZIP or Open .tex, then press ⌘S to build. Compile only projects you trust. Editing and preview work offline.">点 Import ZIP 或 Open .tex，按 ⌘S 编译。请只编译你信任的项目。编辑和 PDF 预览可离线使用。</p><a href="USER_GUIDE.html#start" data-guide="start" data-en="First manuscript →">写第一篇稿件 →</a></li>
       </ol>
     </section>
@@ -170,7 +170,7 @@
   <footer class="wrap">
     <div class="footer-links">
       <a class="brand" href="#top"><img src="images/icon.png" alt="" width="34" height="34">LaTeX Desk</a>
-      <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8" data-en="Release notes">更新说明</a>
+      <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.9" data-en="Release notes">更新说明</a>
       <a href="https://github.com/zenranwu/latex-desk/issues" data-en="Report an issue">反馈问题</a>
       <a href="https://github.com/zenranwu/latex-desk/blob/main/LICENSE">MIT</a>
       <a href="https://github.com/zenranwu/latex-desk">GitHub ↗</a>

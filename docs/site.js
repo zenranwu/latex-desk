@@ -6,8 +6,8 @@ let english = new URL(location.href).searchParams.get('lang') === 'en';
 const local = (zh, en) => english ? en : zh;
 const guide = topic => local('USER_GUIDE.html', 'guide-en.html') + '#' + topic;
 const screens = {
-  writing: ['editor', '停笔约一秒自动保存。按 ⌘S 编译，双击 PDF 中的文字跳回相应源码。',
-    'Pause for a second to autosave. Press ⌘S to compile and double-click text in the PDF to return to its source.'],
+  writing: ['editor', '停笔约一秒自动保存，按 ⌘S 编译。双击 PDF 文字定位源码。点图号跳转后，按 ⌘[ 返回原处，按 ⌘] 前进。',
+    'Pause to autosave. Press ⌘S to compile. Double-click PDF text to find its source. After following a link, press ⌘[ to go back or ⌘] to go forward.'],
   library: ['library', '从 Library root 进入文件夹，或点 All projects 平铺项目库里的全部稿件。',
     'Browse folders in Library root or choose All projects for a flat list of manuscripts.'],
   'writing-split': ['chat', 'PDF 在上，对话在下。拖动分隔线，给正在看的内容多留一点空间。',
@@ -38,11 +38,11 @@ const topics = [
   ['organize','移动项目和重命名文件夹','Move projects and rename folders','library root 拖动 目录 文件夹 管理 项目库'],
   ['build','编译、查看 PDF 和定位源码','Compile, preview and sync PDFs','编译 同步 synctex latexmk'],
   ['history','比较和恢复历史版本','Compare and restore versions','历史 备份 恢复 diff'],
-  ['chat','用 AI 润色、翻译和审阅全文','Polish, translate and review a project','写作 语音 听写 ai review dictation'],
+  ['chat','用 AI 润色、翻译和审阅全文','Polish, translate and review a project','写作 语音 听写 选区 精简 改写 增删 ai review dictation shorten changes selection custom'],
   ['models','连接 Codex 或配置 API','Connect Codex or set up an API','ai openai 模型 自定义 custom 多智能体'],
   ['library','浏览项目库、收藏和最近打开','Browse the library and favorites','recent home all projects 首页'],
   ['files','管理正文、补充材料和项目文件','Manage project files and supplements','图片 正文 bibliography bibtex 图表'],
-  ['editor','编辑源码和自动保存','Edit source and autosave','写作 查找 替换 search replace'],
+  ['editor','编辑源码、自动保存和 PDF 跳转','Edit source, autosave and follow PDF links','写作 查找 替换 交叉引用 返回 后退 前进 超链接 search replace cross-reference back forward ⌘[ ⌘]'],
   ['mcp','通过 MCP 连接外部助手','Access manuscripts through MCP','codex 授权'],
   ['shortcuts','查找键盘快捷键','Find keyboard shortcuts','按键 mac'],
   ['trouble','排查编译错误和连接问题','Troubleshoot builds and connections','排错 error debug 故障']

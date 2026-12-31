@@ -10,10 +10,10 @@
   <a href="https://gewu-insight.com/latexdesk/?lang=en"><strong>LaTeX Desk website ↗</strong></a>　·　<a href="README.md">简体中文</a>　·　<strong>English</strong>
 </p>
 <p align="center">
-  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg"><strong>↓ Download for Mac 0.6.8</strong></a>　·
-  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip">Example projects</a>　·
-  <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8">Release notes</a>　·
-  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-0.6.9-arm64.dmg"><strong>↓ Download for Mac 0.6.9</strong></a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-Examples-0.6.9.zip">Example projects</a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.9">Release notes</a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/SHA256SUMS.txt">SHA-256</a>
 </p>
 <p align="center">
   Apple Silicon　·　macOS 12+　·　MacTeX　·　Node.js 22+
@@ -27,6 +27,8 @@
   <a href="examples/README.md">Example walkthroughs (中文)</a>
 </p>
 
+**New in 0.6.9**　Press <kbd>⌘[</kbd> to return to your place after following a PDF link. AI edits to selected text now open in **Changes** so you can review each revision before applying it.
+
 ## Two ways to work with AI
 
 | Where you work | How to get started |
@@ -38,8 +40,8 @@
 
 You’ll need an **Apple Silicon Mac running macOS 12 or later**, the full [MacTeX](https://tug.org/mactex/) distribution and [Node.js 22 or later](https://nodejs.org/). The native Mac editor lets you write, compile and browse version history offline. AI is optional.
 
-1. Open the [0.6.8 disk image](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg) and drag **LaTeX Desk** into **Applications**. If you’re upgrading, save your work and quit the old version first. Allow access to **Documents** when prompted to use the default library.
-2. On the Home screen, click **Import ZIP** and select the [example projects](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip). Leave the archive zipped. For an existing project, click **Open .tex…** and choose its main file.
+1. Open the [0.6.9 disk image](https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-0.6.9-arm64.dmg) and drag **LaTeX Desk** into **Applications**. If you’re upgrading, save your work and quit the old version first. Allow access to **Documents** when prompted to use the default library.
+2. On the Home screen, click **Import ZIP** and select the [example projects](https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-Examples-0.6.9.zip). Leave the archive zipped. For an existing project, click **Open .tex…** and choose its main file.
 3. Open `main.tex` in **Cavity optics**. Check the source before trusting the project. Edit a figure caption and pause for about a second to autosave. Press **⌘S** to compile. When you see **PDF up to date**, double-click the caption in the PDF to jump back to its source.
 
 The [three example walkthroughs](examples/README.md) and the illustrated **Help → User Guide** are in Chinese. Press **⌘F** in the guide to find a button by its English name.
@@ -47,7 +49,7 @@ The [three example walkthroughs](examples/README.md) and the illustrated **Help 
 <details>
 <summary>Verify the download, check dependencies or use VS Code</summary>
 
-LaTeX Desk uses an ad hoc signature and hasn’t been notarized by Apple. Download the DMG, example ZIP and [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt) into the same folder. Run `shasum -a 256 -c SHA256SUMS.txt` there to verify both downloads.
+LaTeX Desk uses an ad hoc signature and hasn’t been notarized by Apple. Download the DMG, example ZIP and [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/SHA256SUMS.txt) into the same folder. Run `shasum -a 256 -c SHA256SUMS.txt` there to verify both downloads.
 
 LaTeX Desk looks for Node.js at `/opt/homebrew/bin/node` and `/usr/local/bin/node`. It can also use the Node runtime from an existing VS Code installation in the background. The download excludes MacTeX, Node.js and VS Code.
 
@@ -82,8 +84,6 @@ Press **⌘0** to return Home and open another manuscript. Each tab keeps its ow
 
 ## Return to your place after checking a figure
 
-> PDF navigation history is available in 0.6.8 build 26 on `main`. The 0.6.8 download above is build 23.
-
 Click a link to a figure, equation or citation in the PDF. Press <kbd>⌘[</kbd> to return to the same spot on the page at your previous zoom level, or <kbd>⌘]</kbd> to go forward again. You can also choose **Back in PDF** or **Forward in PDF** from the **Manuscript** menu.
 
 These shortcuts work only when the PDF has focus. Each tab keeps its own history, so you can retrace several jumps one at a time. Scrolling adds no entries. When a new build replaces the PDF, the preview keeps your reading position and clears the old history.
@@ -95,8 +95,6 @@ Click **AI** or press **⌥⌘A**. Keep writing on the left while you check the 
 ![An equation in the editor, its typeset form in the PDF and an explanation in a sample conversation.](docs/images/writing-split.png)
 
 ### Revise a sentence or several paragraphs
-
-> These selection controls are available from 0.6.8 build 25 onward. In build 23, **Translate** always targets English and you open **Changes** manually.
 
 With chat open, select a sentence or several consecutive paragraphs in the editor. Four actions appear above the message box. Even in **Project** mode, they send only the selection and the editing instructions. The first three send immediately. **Custom…** waits for your instructions.
 
@@ -193,7 +191,7 @@ LaTeX Desk includes a local [MCP server](https://gewu-insight.com/latexdesk/guid
 | --- | --- |
 | Save and build / Start or stop a build | **⌘S** / **⌥⌘B** |
 | Find the source position in the PDF / Jump back to source | **⌥⌘J** / Double-click the PDF text |
-| Go back / forward in PDF history (build 26 onward) | <kbd>⌘[</kbd> / <kbd>⌘]</kbd> |
+| Go back / forward in PDF history | <kbd>⌘[</kbd> / <kbd>⌘]</kbd> |
 | Switch to the previous / next manuscript tab | <kbd>⇧⌘[</kbd> / <kbd>⇧⌘]</kbd> |
 | Reveal the source file / Reveal the compiled PDF in Finder | **⌘R** / **⇧⌘R** |
 | Open the outline / Search the manuscript | **⌥⌘O** / **⇧⌘F** |

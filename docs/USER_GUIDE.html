@@ -93,7 +93,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 </head>
 <body>
 <div id="rail" hidden>
-<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.8</small></div></a>
+<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>使用手册 · 0.6.9</small></div></a>
 <label class="find"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="query" aria-label="搜索手册" autocomplete="off" placeholder="搜索手册" maxlength="100"><span>⌘F</span></label>
 <nav aria-label="手册目录"></nav>
 <div id="online-links" hidden><a href="./index.html?lang=zh">返回官网</a><a id="english" href="./guide-en.html" lang="en">English</a></div>
@@ -243,7 +243,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   </ol>
 
   <h3>查看交叉引用后返回原处</h3>
-  <p>从 0.6.8 构建 26 起，在 PDF 里单击图号、公式编号或文献引用链接后，按 <kbd>⌘[</kbd> 可以恢复跳转前的页内位置和缩放比例。按 <kbd>⌘]</kbd> 可以再次前进。也可在 <strong>Manuscript</strong> 菜单中选择 <strong>Back in PDF</strong> 或 <strong>Forward in PDF</strong>。</p>
+  <p>在 PDF 里单击图号、公式编号或文献引用链接后，按 <kbd>⌘[</kbd> 可以恢复跳转前的页内位置和缩放比例。按 <kbd>⌘]</kbd> 可以再次前进。也可在 <strong>Manuscript</strong> 菜单中选择 <strong>Back in PDF</strong> 或 <strong>Forward in PDF</strong>。</p>
   <p>例如从第 3 页正文点链接跳到第 18 页的图，再从图注跳到第 45 页的参考文献。按一次 <kbd>⌘[</kbd> 回到图注，再按一次回到正文。普通滚动不增加跳转记录。</p>
   <p>快捷键只在 PDF 获得焦点时生效。如果刚刚编辑过源码或聊天草稿，先单击 PDF 的空白处。每个稿件标签独立记录跳转。重新编译或外部更新替换了 PDF 后，预览保留当前阅读位置和缩放设置，并清空旧的跳转历史。</p>
 </section>
@@ -348,7 +348,6 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <figure class="composer"><button aria-label="放大暂停和继续按钮"><img src="images/chat-continue.png" alt="暂停的项目聊天保留读取进度，右下角有 Continue 和 End task。"></button><figcaption>选择 Continue 续接，选择 End task 放弃本轮进度。</figcaption></figure>
   <p>暂停时可以收起对话，保留稿件标签即可。进度只保存在本次运行的内存中。若相关文件、授权或服务发生变化，助手会先拦下过期请求。点 <strong>End task</strong> 结束本轮，核对文件后再开始新任务。关闭稿件、退出应用或点停止会清除续接进度。</p>
   <h3>润色、精简或翻译选区</h3>
-  <p>以下操作适用于 0.6.8 构建 25 及以上版本。使用构建 23 时，<strong>Translate</strong> 固定译成英语，生成后请手动切换到 <strong>Changes</strong> 查看差异。</p>
   <ol>
     <li>在左侧源码里框选一段或连续几段文字。右侧聊天框上方会出现一排快捷按钮。先框选再打开 <strong>AI</strong> 也可以。仅框选不会发送内容。</li>
     <li>点 <strong>Polish</strong> 用原语言润色。<strong>Shorten</strong> 要求在保留科学细节的前提下把行文缩短约 25%–35%，预览显示修改前后的字符数（含 LaTeX 命令）。改写后字符数持平或增加时，预览会显示 <strong>Not shorter</strong>。如果模型原样返回选区，应用会提示内容与原文相同。<strong>Translate</strong> 将英文译成简体中文，将中文等其他语言译成学术英语。点任一按钮会把对应指令和选区发给当前服务，无需授权整个项目。</li>

@@ -95,7 +95,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 </head>
 <body>
 <div id="rail" hidden>
-<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>User Guide · 0.6.8</small></div></a>
+<a href="#start" class="brand"><img alt="" src="images/icon.png"><div>LaTeX Desk<small>User Guide · 0.6.9</small></div></a>
 <label class="find"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="query" aria-label="Search this guide" autocomplete="off" placeholder="Search this guide" maxlength="100"><span>⌘F</span></label>
 <nav aria-label="Guide topics"></nav>
 <div id="online-links"><a href="./index.html?lang=en">Product site</a><a id="chinese" href="./USER_GUIDE.html" lang="zh-CN" hreflang="zh-CN">简体中文</a></div>
@@ -112,7 +112,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <section id="start" data-group="Welcome" data-keywords="quick start install setup beginner new project save compile preview guide">
 <h2>Write your first manuscript</h2>
 <p class="intro">Open a local project, edit the source on the left and check the typeset PDF on the right. You can write, compile and review changes offline.</p>
-<p>For a new installation, check the <a href="#trouble">Mac requirements</a> first. This guide describes version 0.6.8. Earlier downloads may have different controls.</p>
+<p>For a new installation, check the <a href="#trouble">Mac requirements</a> first. This guide describes version 0.6.9. Earlier downloads may have different controls.</p>
 <ol class="steps">
 <li data-number="1"><h3>Choose a project</h3><p>Click <strong>New project</strong>, enter a name, choose a compiler and click <strong>Create</strong>. To work on an existing paper, use <strong>Open .tex…</strong> or <a href="#library">import a source ZIP</a> from Overleaf.</p></li>
 <li data-number="2"><h3>Change a sentence and check the PDF</h3><p>Type a sentence between <code>\begin{document}</code> and <code>\end{document}</code>. Pause for about a second and look for <strong>Saved</strong>. Press <kbd>⌘S</kbd> to compile. When you see <strong>PDF up to date</strong>, double-click the new sentence in the PDF to jump back to its source.</p></li>
@@ -232,7 +232,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <h3>Jump between source and PDF</h3>
 <p>After a successful build, put the cursor in a sentence and press <kbd>⌥⌘J</kbd> or click <strong>Show in PDF</strong>. Double-click text in the PDF to return to its source. SyncTeX can be approximate around equations, figures and margins. Try a nearby sentence.</p>
 <h3>Return to your place after following a cross-reference</h3>
-<p>Starting with 0.6.8 build 26, click a link to a figure, equation or citation in the PDF. Press <kbd>⌘[</kbd> to return to the same spot on the page at your previous zoom level. Press <kbd>⌘]</kbd> to go forward again. You can also choose <strong>Back in PDF</strong> or <strong>Forward in PDF</strong> from the <strong>Manuscript</strong> menu.</p>
+<p>Click a link to a figure, equation or citation in the PDF. Press <kbd>⌘[</kbd> to return to the same spot on the page at your previous zoom level. Press <kbd>⌘]</kbd> to go forward again. You can also choose <strong>Back in PDF</strong> or <strong>Forward in PDF</strong> from the <strong>Manuscript</strong> menu.</p>
 <p>Suppose you follow a link on page 3 to a figure on page 18, then click a citation in the caption to see the reference on page 45. Press <kbd>⌘[</kbd> once to return to the caption and again to return to page 3. Scrolling adds no entries.</p>
 <p>These shortcuts work only when the PDF has focus. If you just typed in the editor or chat, click a blank area of the PDF first. Each tab keeps its own history. When a build or an external update replaces the PDF, the preview keeps your reading position and zoom setting and clears the old history.</p>
 </section>
@@ -287,7 +287,6 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <figure><button aria-label="Enlarge the PDF and chat split view"><img src="images/writing-split.png" alt="Full-height source on the left, PDF above a project conversation on the right."></button><figcaption>Drag the divider to resize the PDF and chat. Each manuscript remembers its split.</figcaption></figure>
 <p>The PDF stays interactive during chat. Click <strong>×</strong> or press <kbd>⌥⌘A</kbd> again to give it the whole right pane. Hiding chat keeps the conversation, draft and running task in that tab. Save any conversation you need before closing the paper or quitting.</p>
 <h3>Polish, shorten or translate a selection</h3>
-<p>These steps apply from 0.6.8 build 25 onward. In build 23, <strong>Translate</strong> always targets English and you open <strong>Changes</strong> manually after generation.</p>
 <ol>
 <li>Select a sentence or several consecutive paragraphs in the source. Selecting alone sends nothing. The quick actions appear above the prompt.</li>
 <li>Click <strong>Polish</strong> to improve the wording in the original language. <strong>Shorten</strong> aims to cut the prose by 25–35% while retaining scientific details. The preview shows the character counts including LaTeX commands, or <strong>Not shorter</strong> if the revised text is as long as the original or longer. If the model returns the original text verbatim, the app tells you the two versions match. <strong>Translate</strong> translates English into Simplified Chinese and other languages into academic English. Each button sends the selected text and its instruction immediately.</li>

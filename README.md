@@ -10,10 +10,10 @@
   <a href="https://gewu-insight.com/latexdesk/"><strong>LaTeX Desk 官网 ↗</strong></a>　·　<strong>简体中文</strong>　·　<a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg"><strong>↓ 下载 Mac 版 0.6.8</strong></a>　·
-  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip">三个示例项目</a>　·
-  <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.8">更新说明</a>　·
-  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-0.6.9-arm64.dmg"><strong>↓ 下载 Mac 版 0.6.9</strong></a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-Examples-0.6.9.zip">三个示例项目</a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/tag/v0.6.9">更新说明</a>　·
+  <a href="https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/SHA256SUMS.txt">SHA-256</a>
 </p>
 <p align="center">
   Apple Silicon　·　macOS 12+　·　MacTeX　·　Node.js 22+
@@ -27,6 +27,8 @@
   <a href="examples/README.md">示例操作说明</a>
 </p>
 
+**0.6.9 新功能**　点 PDF 里的交叉引用后，按 <kbd>⌘[</kbd> 回到原处。用 AI 修改选区时，默认打开 **Changes**，可以先核对增删再应用。
+
 ## 在哪里用 AI
 
 | 写作方式 | 如何开始 |
@@ -38,8 +40,8 @@
 
 需要一台运行 **macOS 12 或更高版本的 Apple Silicon Mac**，并安装完整的 [MacTeX](https://tug.org/mactex/) 和 [Node.js 22 或更高版本](https://nodejs.org/)。原生编辑器支持离线写作、编译和查看历史，无需 AI 账号。
 
-1. 打开 [0.6.8 安装包（build 23）](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-0.6.8-arm64.dmg)，把 **LaTeX Desk** 拖入“应用程序”。升级前先保存稿件并退出旧版。首次使用默认项目库时，允许应用访问“文稿”文件夹。
-2. 在首页点击 **Import ZIP**，直接选择[示例项目包](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/LaTeX-Desk-Examples-0.6.8.zip)，无需解压。已有项目可点 **Open .tex…** 打开主文件。
+1. 打开 [0.6.9 安装包](https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-0.6.9-arm64.dmg)，把 **LaTeX Desk** 拖入“应用程序”。升级前先保存稿件并退出旧版。首次使用默认项目库时，允许应用访问“文稿”文件夹。
+2. 在首页点击 **Import ZIP**，直接选择[示例项目包](https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/LaTeX-Desk-Examples-0.6.9.zip)，无需解压。已有项目可点 **Open .tex…** 打开主文件。
 3. 打开 **Cavity optics** 的 `main.tex`，核对来源并确认信任。修改图注，停笔约一秒会自动保存。按 **⌘S** 重新编译，看到 **PDF up to date** 后双击 PDF 中的图注，即可跳回源码。
 
 可跟着[三个示例的操作说明](examples/README.md)练习。应用内的 **Help → User Guide** 提供中文图文手册，按 **⌘F** 可以查找英文按钮名。
@@ -47,7 +49,7 @@
 <details>
 <summary>安装包校验、运行环境与兼容模式</summary>
 
-安装包采用 ad hoc 签名，尚未经过 Apple 公证。将 DMG、示例 ZIP 和 [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.8/SHA256SUMS.txt) 下载到同一文件夹，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt` 即可校验两个下载文件。
+安装包采用 ad hoc 签名，尚未经过 Apple 公证。将 DMG、示例 ZIP 和 [SHA256SUMS.txt](https://github.com/zenranwu/latex-desk/releases/download/v0.6.9/SHA256SUMS.txt) 下载到同一文件夹，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt` 即可校验两个下载文件。
 
 应用会在 `/opt/homebrew/bin/node` 或 `/usr/local/bin/node` 查找 Node.js，也可使用本机 VS Code 的后台 Node 运行时。安装包不包含 MacTeX、Node.js 或 VS Code。
 
@@ -82,8 +84,6 @@
 
 ## 看完图表，回到刚才读的那一行
 
-> `main` 分支的 0.6.8 构建 26 新增了 PDF 跳转历史。上方的 0.6.8 安装包仍为构建 23。
-
 在 PDF 里点击图号、公式编号或文献引用链接。看完后按 <kbd>⌘[</kbd> 返回原来的页内位置和缩放比例，按 <kbd>⌘]</kbd> 再次前进。也可以用 **Manuscript** 菜单里的 **Back in PDF** 和 **Forward in PDF**。
 
 这两个快捷键只在 PDF 获得焦点时生效。每个标签独立记录跳转，连续点击多个引用后可以逐步返回。普通滚动不计入历史。重新编译生成的 PDF 替换预览时，应用会保留当前阅读位置并清空旧的跳转历史。
@@ -95,8 +95,6 @@
 ![示例稿件和模拟对话。左边的公式、右上的 PDF 和右下的解释可以同时核对。](docs/images/writing-split.png)
 
 ### 修改选中的一句或几段
-
-> 以下选区操作适用于 0.6.8 构建 25 及以上版本。构建 23 的 **Translate** 固定译成英语，查看差异需手动切到 **Changes**。
 
 在左侧选中一段或连续几段源码，右侧输入框上方会出现四个按钮。即使底部显示 **Project**，这些按钮也只发送选区和相应指令。点前三个按钮会立即发送，点 **Custom…** 可以先输入要求。
 
@@ -112,7 +110,7 @@
   <img src="docs/images/custom-edit.png" width="48%" alt="点 Custom 后，输入框显示自定义编辑提示和取消按钮">
 </p>
 
-建议默认打开 **Changes**，红色删除线标出删去的内容，绿色标出新增。想微调措辞，切到 **Suggestion** 编辑，再切回来核对。点 **Apply** 才会替换并保存选区。点 **Discard** 保留原文。
+选区修改默认在 **Changes** 中显示，红色删除线标出删去的内容，绿色标出新增。想微调措辞，切到 **Suggestion** 编辑，再切回来核对。点 **Apply** 才会替换并保存选区。点 **Discard** 保留原文。
 
 <p align="center">
   <img src="docs/images/selection-review.png" width="540" alt="在同一对话里核对两段文字的删改并决定是否应用">
@@ -193,7 +191,7 @@ LaTeX Desk 内置本地 [MCP 服务](https://gewu-insight.com/latexdesk/USER_GUI
 | --- | --- |
 | 保存并编译 / 编译或取消 | **⌘S** / **⌥⌘B** |
 | 从源码定位 PDF / 返回源码 | **⌥⌘J** / 双击 PDF 正文 |
-| 在 PDF 跳转历史中后退 / 前进（构建 26 起） | <kbd>⌘[</kbd> / <kbd>⌘]</kbd> |
+| 在 PDF 跳转历史中后退 / 前进 | <kbd>⌘[</kbd> / <kbd>⌘]</kbd> |
 | 切到上一个 / 下一个稿件标签 | <kbd>⇧⌘[</kbd> / <kbd>⇧⌘]</kbd> |
 | 在 Finder 显示源文件 / 成品 PDF | **⌘R** / **⇧⌘R** |
 | 章节大纲 / 搜索稿件源码 | **⌥⌘O** / **⇧⌘F** |
