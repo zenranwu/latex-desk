@@ -202,7 +202,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <p>假设主稿是 <code>main.tex</code>。在项目内新建 <code>chapters</code> 目录，在其中新建 <code>methods.tex</code> 并写入章节正文。回到主稿，在需要插入章节的位置写入 <code>\input{chapters/methods}</code>，再按 <kbd>⌘S</kbd> 保存并编译。只创建文件不会让它出现在 PDF 里。</p>
 <p>若经常直接打开这个章节，可在 <code>methods.tex</code> 第一行写 <code>% !TeX root = ../main.tex</code>。应用会优先按这条声明选择主稿。该路径相对于章节文件，主稿中仍需保留 <code>\input</code> 引用。</p>
 </section>
-<section id="editor" data-group="写作与预览" data-keywords="Source Files Project Files editor autosave Saved Unsaved Autosave paused Find Replace Outline Search Find in Manuscript Word Count TeXcount Finder SyncTeX Show in PDF">
+<section id="editor" data-group="写作与预览" data-keywords="Source Files Project Files editor autosave Saved Unsaved Autosave paused Find Replace Outline Search Find in Manuscript Word Count TeXcount Finder SyncTeX Show in PDF Back in PDF Forward in PDF 交叉引用 超链接 跳转历史 后退 前进">
   <h2>编辑源码、搜索与定位</h2>
   <p>打开稿件后，左侧是当前编辑的源文件，右侧是整篇稿件的 PDF。比如主文件是 <code>main.tex</code>，左侧正在修改 <code>sections/results.tex</code>，按 <kbd>⌘S</kbd> 仍会编译整篇论文。</p>
 
@@ -241,6 +241,11 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
     <li>在左侧要检查的句子中放置光标，点 <strong>Show in PDF</strong> 或按 <kbd>⌥⌘J</kbd>。右侧会跳到相应位置。</li>
     <li>反过来，双击 PDF 中的一段正文，可返回对应的源文件和行。定位依赖编译生成的 SyncTeX 信息。点图像、公式或页边空白时可能定位不准，可试试相邻的文字。</li>
   </ol>
+
+  <h3>查看交叉引用后返回原处</h3>
+  <p>从 0.6.8 构建 26 起，在 PDF 里单击图号、公式编号或文献引用链接后，按 <kbd>⌘[</kbd> 可以恢复跳转前的页内位置和缩放比例。按 <kbd>⌘]</kbd> 可以再次前进。也可在 <strong>Manuscript</strong> 菜单中选择 <strong>Back in PDF</strong> 或 <strong>Forward in PDF</strong>。</p>
+  <p>例如从第 3 页正文点链接跳到第 18 页的图，再从图注跳到第 45 页的参考文献。按一次 <kbd>⌘[</kbd> 回到图注，再按一次回到正文。普通滚动不增加跳转记录。</p>
+  <p>快捷键只在 PDF 获得焦点时生效。如果刚刚编辑过源码或聊天草稿，先单击 PDF 的空白处。每个稿件标签独立记录跳转。重新编译或外部更新替换了 PDF 后，预览保留当前阅读位置和缩放设置，并清空旧的跳转历史。</p>
 </section>
 
 <section id="build" data-group="写作与预览" data-keywords="Save and Build PDF up to date Build failed Stop PDF Build Log SyncTeX output latexmk MacTeX recipe Workspace Keep Project Settings Use Isolated Output VS Code LaTeX Workshop">
@@ -343,7 +348,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <figure class="composer"><button aria-label="放大暂停和继续按钮"><img src="images/chat-continue.png" alt="暂停的项目聊天保留读取进度，右下角有 Continue 和 End task。"></button><figcaption>选择 Continue 续接，选择 End task 放弃本轮进度。</figcaption></figure>
   <p>暂停时可以收起对话，保留稿件标签即可。进度只保存在本次运行的内存中。若相关文件、授权或服务发生变化，助手会先拦下过期请求。点 <strong>End task</strong> 结束本轮，核对文件后再开始新任务。关闭稿件、退出应用或点停止会清除续接进度。</p>
   <h3>润色、精简或翻译选区</h3>
-  <p>以下操作适用于 0.6.8 构建 25。使用构建 23 时，<strong>Translate</strong> 固定译成英语，生成后请手动切换到 <strong>Changes</strong> 查看差异。</p>
+  <p>以下操作适用于 0.6.8 构建 25 及以上版本。使用构建 23 时，<strong>Translate</strong> 固定译成英语，生成后请手动切换到 <strong>Changes</strong> 查看差异。</p>
   <ol>
     <li>在左侧源码里框选一段或连续几段文字。右侧聊天框上方会出现一排快捷按钮。先框选再打开 <strong>AI</strong> 也可以。仅框选不会发送内容。</li>
     <li>点 <strong>Polish</strong> 用原语言润色。<strong>Shorten</strong> 要求在保留科学细节的前提下把行文缩短约 25%–35%，预览显示修改前后的字符数（含 LaTeX 命令）。改写后字符数持平或增加时，预览会显示 <strong>Not shorter</strong>。如果模型原样返回选区，应用会提示内容与原文相同。<strong>Translate</strong> 将英文译成简体中文，将中文等其他语言译成学术英语。点任一按钮会把对应指令和选区发给当前服务，无需授权整个项目。</li>
@@ -451,6 +456,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
       <tr><td><kbd>⌘S</kbd></td><td>保存源码并编译主文件</td></tr>
       <tr><td><kbd>⌥⌘B</kbd></td><td>开始编译，正在编译时按下则停止</td></tr>
       <tr><td><kbd>⌥⌘J</kbd></td><td>从源码跳到 PDF。反向定位可双击 PDF 正文。</td></tr>
+      <tr><td><kbd>⌘[</kbd> / <kbd>⌘]</kbd></td><td>在 PDF 跳转历史中后退 / 前进。先点按 PDF 预览区。</td></tr>
       <tr><td><kbd>⌘R</kbd> / <kbd>⇧⌘R</kbd></td><td>在 Finder 定位当前源文件 / 正式 PDF</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>退出历史或关闭大纲和搜索面板</td></tr>
     </tbody>

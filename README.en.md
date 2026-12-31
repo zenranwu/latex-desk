@@ -80,6 +80,14 @@ Press **⌘0** to return Home and open another manuscript. Each tab keeps its ow
 | Manage files inside a project | Press **⇧⌘B** for **Project Files** to create files and subfolders or to copy and paste files. |
 | Move the library | The default is `~/Documents/LaTeX Projects`. Changing it in **Settings** moves the whole library, including subfolders and Trash. The destination must be on the same volume for both project and library moves. |
 
+## Return to your place after checking a figure
+
+> PDF navigation history is available in 0.6.8 build 26 on `main`. The 0.6.8 download above is build 23.
+
+Click a link to a figure, equation or citation in the PDF. Press <kbd>⌘[</kbd> to return to the same spot on the page at your previous zoom level, or <kbd>⌘]</kbd> to go forward again. You can also choose **Back in PDF** or **Forward in PDF** from the **Manuscript** menu.
+
+These shortcuts work only when the PDF has focus. Each tab keeps its own history, so you can retrace several jumps one at a time. Scrolling adds no entries. When a new build replaces the PDF, the preview keeps your reading position and clears the old history.
+
 ## Revise your manuscript with the built-in AI assistant
 
 Click **AI** or press **⌥⌘A**. Keep writing on the left while you check the PDF above the chat on the right. Drag the horizontal divider to resize the panes. You can still turn pages, zoom and double-click the PDF to find the source. Click **AI** again to give the PDF the full right column.
@@ -88,7 +96,7 @@ Click **AI** or press **⌥⌘A**. Keep writing on the left while you check the 
 
 ### Revise a sentence or several paragraphs
 
-> This section covers 0.6.8 build 25 on `main`. The 0.6.8 download above is build 23, where **Translate** always targets English and you open **Changes** manually.
+> These selection controls are available from 0.6.8 build 25 onward. In build 23, **Translate** always targets English and you open **Changes** manually.
 
 With chat open, select a sentence or several consecutive paragraphs in the editor. Four actions appear above the message box. Even in **Project** mode, they send only the selection and the editing instructions. The first three send immediately. **Custom…** waits for your instructions.
 
@@ -185,6 +193,8 @@ LaTeX Desk includes a local [MCP server](https://gewu-insight.com/latexdesk/guid
 | --- | --- |
 | Save and build / Start or stop a build | **⌘S** / **⌥⌘B** |
 | Find the source position in the PDF / Jump back to source | **⌥⌘J** / Double-click the PDF text |
+| Go back / forward in PDF history (build 26 onward) | <kbd>⌘[</kbd> / <kbd>⌘]</kbd> |
+| Switch to the previous / next manuscript tab | <kbd>⇧⌘[</kbd> / <kbd>⇧⌘]</kbd> |
 | Reveal the source file / Reveal the compiled PDF in Finder | **⌘R** / **⇧⌘R** |
 | Open the outline / Search the manuscript | **⌥⌘O** / **⇧⌘F** |
 | Go Home / Open another tab / Close the current manuscript | **⌘0** / **⌘T** / **⌘W** |

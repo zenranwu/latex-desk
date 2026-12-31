@@ -178,6 +178,7 @@ bash tests/codex-writer.sh
 
 ## 0.6.8 分屏与目录浏览
 
+- `bash tests/pdf-navigation.sh` 在临时四页 PDF 中点击交叉引用，用菜单快捷键检查连续后退和前进、分支跳转、滚动、缩放、适合窗口和页边距。切换到源码、页码框、聊天框及另一篇稿件，确认快捷键只作用于当前获得焦点的 PDF。刷新失败应保留历史，换入新 PDF 后应保留阅读位置并清空历史。
 - `bash tests/writing-split.sh` 编译一份双页示例，检查分屏、翻页与缩放、拖动比例、收起再展开、草稿和工具栏间距。输出 `build/writing-split.png` 和窄版预览。离屏截图缺少 PDFKit 的异步图层，因此按预览坐标绘制同一份编译后的 PDF 页面。对话为本地示例。
 - `bash tests/writing-chat.sh` 检查最低 256 点高的聊天区内的输入、口述、选区操作、暂停和审核。另用 `bash tests/assistant.sh` 检查独立选区工具。
 - `DESK_LIBRARY_PREVIEW=1 bash tests/library-window.sh` 用独立的临时项目覆盖全部稿件平铺、目录浏览、文件夹改名、上一级、递归搜索、侧栏排序、稿件行定位、取消和确认移动、恢复与共享权限。截图写入 `build/library-folders.png` 和 `build/library-all.png`。手工复核时把示例项目分别拖到列表中的子目录、左侧文件夹和 Library root，查看目标提示并核对确认框。

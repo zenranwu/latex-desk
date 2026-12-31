@@ -184,6 +184,9 @@ final class DeskApp: NSObject, NSApplicationDelegate, NSTableViewDataSource, NST
         ).keyEquivalentModifierMask = [.command, .option]
         dm.addItem(withTitle: "Show in PDF", action: #selector(WritingWindow.syncPDF(_:)), keyEquivalent: "j")
             .keyEquivalentModifierMask = [.command, .option]
+        dm.addItem(withTitle: "Back in PDF", action: #selector(ManuscriptPDFView.backInPDF(_:)), keyEquivalent: "[")
+        dm.addItem(withTitle: "Forward in PDF", action: #selector(ManuscriptPDFView.forwardInPDF(_:)), keyEquivalent: "]")
+        dm.addItem(.separator())
         dm.addItem(withTitle: "Project Chat", action: #selector(WritingWindow.openAssistant(_:)),
                    keyEquivalent: "a").keyEquivalentModifierMask = [.command, .option]
         dm.addItem(withTitle: "Edit Selection…", action: #selector(WritingWindow.selectionTools(_:)), keyEquivalent: "")

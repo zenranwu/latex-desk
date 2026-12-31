@@ -202,7 +202,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <p>If you open the chapter directly, add <code>% !TeX root = ../main.tex</code> as its first line. This tells LaTeX Desk which file to build. Keep the <code>\input</code> command in the main document.</p>
 </section>
 
-<section id="editor" data-group="Writing and preview" data-keywords="Source Files Project Files editor autosave Saved Unsaved Autosave paused Find Replace Outline Search Find in Manuscript Word Count TeXcount Finder SyncTeX Show in PDF">
+<section id="editor" data-group="Writing and preview" data-keywords="Source Files Project Files editor autosave Saved Unsaved Autosave paused Find Replace Outline Search Find in Manuscript Word Count TeXcount Finder SyncTeX Show in PDF Back in PDF Forward in PDF cross-reference hyperlink navigation history">
 <h2>Edit, search and find the source</h2>
 <p>The left pane shows the file you are editing. The PDF on the right belongs to the entire manuscript. Pressing <kbd>⌘S</kbd> while editing a chapter still builds the main document.</p>
 <h3>Switch files and reveal them in Finder</h3>
@@ -231,6 +231,10 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 </ul>
 <h3>Jump between source and PDF</h3>
 <p>After a successful build, put the cursor in a sentence and press <kbd>⌥⌘J</kbd> or click <strong>Show in PDF</strong>. Double-click text in the PDF to return to its source. SyncTeX can be approximate around equations, figures and margins. Try a nearby sentence.</p>
+<h3>Return to your place after following a cross-reference</h3>
+<p>Starting with 0.6.8 build 26, click a link to a figure, equation or citation in the PDF. Press <kbd>⌘[</kbd> to return to the same spot on the page at your previous zoom level. Press <kbd>⌘]</kbd> to go forward again. You can also choose <strong>Back in PDF</strong> or <strong>Forward in PDF</strong> from the <strong>Manuscript</strong> menu.</p>
+<p>Suppose you follow a link on page 3 to a figure on page 18, then click a citation in the caption to see the reference on page 45. Press <kbd>⌘[</kbd> once to return to the caption and again to return to page 3. Scrolling adds no entries.</p>
+<p>These shortcuts work only when the PDF has focus. If you just typed in the editor or chat, click a blank area of the PDF first. Each tab keeps its own history. When a build or an external update replaces the PDF, the preview keeps your reading position and zoom setting and clears the old history.</p>
 </section>
 
 <section id="build" data-group="Writing and preview" data-keywords="Save and Build PDF up to date Build failed Stop PDF Build Log SyncTeX output latexmk MacTeX recipe Workspace Keep Project Settings Use Isolated Output VS Code LaTeX Workshop">
@@ -283,7 +287,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <figure><button aria-label="Enlarge the PDF and chat split view"><img src="images/writing-split.png" alt="Full-height source on the left, PDF above a project conversation on the right."></button><figcaption>Drag the divider to resize the PDF and chat. Each manuscript remembers its split.</figcaption></figure>
 <p>The PDF stays interactive during chat. Click <strong>×</strong> or press <kbd>⌥⌘A</kbd> again to give it the whole right pane. Hiding chat keeps the conversation, draft and running task in that tab. Save any conversation you need before closing the paper or quitting.</p>
 <h3>Polish, shorten or translate a selection</h3>
-<p>These steps cover 0.6.8 build 25. In build 23, <strong>Translate</strong> always targets English and you open <strong>Changes</strong> manually after generation.</p>
+<p>These steps apply from 0.6.8 build 25 onward. In build 23, <strong>Translate</strong> always targets English and you open <strong>Changes</strong> manually after generation.</p>
 <ol>
 <li>Select a sentence or several consecutive paragraphs in the source. Selecting alone sends nothing. The quick actions appear above the prompt.</li>
 <li>Click <strong>Polish</strong> to improve the wording in the original language. <strong>Shorten</strong> aims to cut the prose by 25–35% while retaining scientific details. The preview shows the character counts including LaTeX commands, or <strong>Not shorter</strong> if the revised text is as long as the original or longer. If the model returns the original text verbatim, the app tells you the two versions match. <strong>Translate</strong> translates English into Simplified Chinese and other languages into academic English. Each button sends the selected text and its instruction immediately.</li>
@@ -392,6 +396,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
 <tr><td><kbd>⌘S</kbd></td><td>Save and compile the main document</td></tr>
 <tr><td><kbd>⌥⌘B</kbd></td><td>Start a build or stop the current one</td></tr>
 <tr><td><kbd>⌥⌘J</kbd></td><td>Jump to the PDF. Double-click PDF text to return to source.</td></tr>
+<tr><td><kbd>⌘[</kbd> / <kbd>⌘]</kbd></td><td>Go back / forward in PDF history with the PDF preview focused.</td></tr>
 <tr><td><kbd>⌘R</kbd> / <kbd>⇧⌘R</kbd></td><td>Reveal current source / published PDF in Finder</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Leave History or close the outline or search panel</td></tr>
 </tbody>

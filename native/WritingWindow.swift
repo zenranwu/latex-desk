@@ -3,6 +3,90 @@ import PDFKit
 
 enum WritingLocation { case source, pdf, project, data }
 
+// PDFKit's built-in history also records page turns, SyncTeX and initial positioning.
+// A link visit should take just one Back, even after scrolling around the figure.
+final class ManuscriptPDFView: PDFView, NSMenuItemValidation {
+    private struct Visit {
+        let pageIndex: Int
+        let point: NSPoint
+        let zoom: CGFloat?
+    }
+
+    private var past = [Visit]()
+    private var future = [Visit]()
+
+    override var document: PDFDocument? {
+        didSet {
+            past.removeAll()
+            future.removeAll()
+        }
+    }
+
+    private var visit: Visit? {
+        guard let document, let destination = currentDestination, let page = destination.page,
+              page.document === document else { return nil }
+        return Visit(pageIndex: document.index(for: page), point: destination.point,
+                     zoom: autoScales ? nil : scaleFactor)
+    }
+
+    override func perform(_ action: PDFAction) {
+        if let link = action as? PDFActionGoTo, let document,
+           link.destination.page?.document === document, let origin = visit {
+            past.append(origin)
+            future.removeAll()
+            window?.makeFirstResponder(self)
+        }
+        super.perform(action)
+    }
+
+    // These actions live on the PDF responder, not the window. A text field or
+    // the editor in the same tab must keep its own keyboard shortcuts.
+    private var hasPDFFocus: Bool {
+        guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor,
+              let responder = window.firstResponder as? NSView else { return false }
+        return responder === self || responder.isDescendant(of: self)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(backInPDF(_:)): return hasPDFFocus && !past.isEmpty
+        case #selector(forwardInPDF(_:)): return hasPDFFocus && !future.isEmpty
+        default: return true
+        }
+    }
+
+    @objc func backInPDF(_ sender: Any?) {
+        guard hasPDFFocus, let here = visit, let previous = past.popLast() else { return }
+        future.append(here)
+        restore(previous)
+    }
+
+    @objc func forwardInPDF(_ sender: Any?) {
+        guard hasPDFFocus, let here = visit, let next = future.popLast() else { return }
+        past.append(here)
+        restore(next)
+    }
+
+    private func restore(_ visit: Visit) {
+        guard let page = document?.page(at: visit.pageIndex) else { return }
+        autoScales = visit.zoom == nil
+        if let zoom = visit.zoom { scaleFactor = zoom }
+        restorePosition(on: page, at: visit.point)
+    }
+
+    func restorePosition(on page: PDFPage, at point: NSPoint) {
+        go(to: PDFDestination(page: page, at: point))
+        // PDFKit clamps destinations to the page, even if the top left of the
+        // viewport was in a margin. Restore that inset in document coordinates.
+        guard let view = documentView, let scroll = view.enclosingScrollView else { return }
+        let clip = scroll.contentView
+        var origin = view.convert(convert(point, from: page), from: self)
+        if !view.isFlipped { origin.y -= clip.bounds.height }
+        clip.scroll(to: origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+}
+
 // Keep the PDF view in place when chat opens. The horizontal divider lives
 // inside the preview column and never participates in the editor width split.
 private final class PreviewSplit: NSSplitView, NSSplitViewDelegate {
@@ -142,7 +226,7 @@ final class WritingWindow: NSWindowController, NSWindowDelegate, NSTextViewDeleg
     private lazy var pdfFolder = folderButton(
         "Show PDF in Finder", #selector(showPDFInFinder(_:)), id: "showPDFInFinder")
     private let split = NSSplitView()
-    private let pdf = PDFView()
+    private let pdf = ManuscriptPDFView()
     private let pageNumber = NSTextField(string: "1")
     private let pageCount = NSTextField(labelWithString: "/ 1")
     private let scale = NSTextField(labelWithString: "100%")
@@ -596,7 +680,7 @@ extension WritingWindow {
         }
         if let place, let index = place["page"], let x = place["x"], let y = place["y"],
            let page = document.page(at: min(document.pageCount - 1, max(0, Int(index)))) {
-            pdf.go(to: PDFDestination(page: page, at: NSPoint(x: x, y: y)))
+            pdf.restorePosition(on: page, at: NSPoint(x: x, y: y))
         }
         updatePreview()
         return true
