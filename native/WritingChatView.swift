@@ -332,10 +332,11 @@ private final class ChatEntry: NSView {
 /// independently of the preceding messages and carry no manuscript authority.
 private final class ChatSelectionReview: NSView, NSTextViewDelegate {
     typealias Diff = (String, String, @escaping ([String: Any]?) -> Void) -> Void
-    var onDiff: Diff?
+    private let onDiff: Diff?
     var onEdit: ((String) -> Void)?
     var onResize: (() -> Void)?
     private let original: String
+    private let shortening: Bool
     private let suggestion = NSTextView()
     private let changes = NSTextView()
     private let editorPane = NSScrollView()
@@ -356,12 +357,14 @@ private final class ChatSelectionReview: NSView, NSTextViewDelegate {
             && !text.utf8.elementsEqual(original.utf8)
     }
 
-    init(_ proposal: String, original: String) {
+    init(_ proposal: String, original: String, shortening: Bool, onDiff: Diff?) {
         self.original = original
+        self.shortening = shortening
+        self.onDiff = onDiff
         super.init(frame: .zero)
         ChatStyle.panel(self, fill: .white, radius: 12, stroke: ChatStyle.line)
         ChatStyle.panel(rule, fill: ChatStyle.line, radius: 0)
-        mode.selectedSegment = 0
+        mode.selectedSegment = original.isEmpty ? 0 : 1
         mode.target = self
         mode.action = #selector(switchMode)
         mode.setAccessibilityLabel("Suggestion or changes")
@@ -384,12 +387,12 @@ private final class ChatSelectionReview: NSView, NSTextViewDelegate {
             view.typingAttributes[.paragraphStyle] = paragraph
             pane.documentView = view
         }
-        changePane.isHidden = true
         suggestion.string = proposal
         suggestion.setSelectedRange(NSRange(location: 0, length: 0))
         suggestion.allowsUndo = true
         suggestion.delegate = self
         updateDetail()
+        switchMode()
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -424,7 +427,14 @@ private final class ChatSelectionReview: NSView, NSTextViewDelegate {
     }
     private func updateDetail() {
         let count = text.count
-        detail.stringValue = "\(count) character\(count == 1 ? "" : "s")"
+        if shortening {
+            let before = original.count
+            detail.stringValue = count < before ? "\(before) → \(count)" : "Not shorter"
+            detail.textColor = count < before ? ChatStyle.accent : ChatStyle.red
+            detail.toolTip = "Characters including LaTeX · \(before) → \(count)"
+        } else {
+            detail.stringValue = "\(count) character\(count == 1 ? "" : "s")"
+        }
         copyButton.isEnabled = !text.isEmpty
     }
     func textDidChange(_ notification: Notification) {
@@ -585,11 +595,13 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     private let quickNote = ChatStyle.label("Selection only", 12, .regular, ChatStyle.secondary)
     private static let quickActions = [
         ("Polish", "Immediately generate a clearer academic version of the selected text."),
-        ("Shorten", "Immediately generate a shorter version of the selected text."),
-        ("Translate", "Immediately translate the selected text into academic English."),
+        ("Shorten", "Aim for 25–35% less prose while preserving scientific details and LaTeX."),
+        ("Translate", "Translate English into Simplified Chinese, or other languages into academic English."),
         ("Custom", "Enter your own instructions before generating a suggestion.")
     ]
     private let quickButtons = quickActions.map { _ in NSButton() }
+    private let customTitle = ChatStyle.label("Custom edit", 13, .semibold, ChatStyle.accent)
+    private let cancelCustom = NSButton()
     private let review = ChatPlane()
     private let reviewTitle = ChatStyle.label("Review changes", 13, .semibold)
     private let discard = NSButton()
@@ -610,6 +622,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     private var selectionLength = 0
     private var selectionReview: ChatSelectionReview?
     private var beforeCustom: (scope: Int, automatic: Bool, draft: String)?
+    var isCustomEdit: Bool { beforeCustom != nil }
     private var selectionOnly: Bool { scope.indexOfSelectedItem == 1 }
 
     override init(frame: NSRect) {
@@ -713,19 +726,35 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         updateSelection()
     }
     func beginCustomEdit() {
-        guard !busy, !reviewing else { return }
-        if beforeCustom == nil {
-            beforeCustom = (scope.indexOfSelectedItem, automatic, input.string)
-        }
+        guard !busy, !reviewing, !paused, !isCustomEdit, !input.hasMarkedText() else { return }
+        beforeCustom = (scope.indexOfSelectedItem, automatic, input.string)
+        input.undoManager?.removeAllActions(withTarget: input)
         scope.selectItem(at: 1)
         setAutomatic(false)
+        setStatus("")
+        setDraft("")
         focus()
     }
 
-    func setSelectionProposal(_ text: String, original: String, id: String = "selection") {
+    private func restoreComposer() {
+        guard let saved = beforeCustom else { return }
+        beforeCustom = nil
+        input.undoManager?.removeAllActions(withTarget: input)
+        scope.selectItem(at: saved.scope)
+        setAutomatic(saved.automatic)
+        setDraft(saved.draft)
+    }
+
+    @objc private func cancelCustomEdit() {
+        guard isCustomEdit, !busy, !reviewing, !paused, !dictation.isActive else { return }
+        setStatus("")
+        restoreComposer()
+        focus()
+    }
+
+    func setSelectionProposal(_ text: String, original: String, id: String = "selection", shortening: Bool = false) {
         selectionReview?.removeFromSuperview()
-        let panel = ChatSelectionReview(text, original: original)
-        panel.onDiff = onSelectionDiff
+        let panel = ChatSelectionReview(text, original: original, shortening: shortening, onDiff: onSelectionDiff)
         panel.onResize = { [weak self, weak panel] in
             guard let self, let panel, self.selectionReview === panel else { return }
             self.followTail = true
@@ -756,12 +785,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
                 selectionReview = nil
                 latestID = nil
             }
-            if let saved = beforeCustom {
-                beforeCustom = nil
-                scope.selectItem(at: saved.scope)
-                setAutomatic(saved.automatic)
-                if input.string.isEmpty { setDraft(saved.draft) }
-            }
+            restoreComposer()
         }
         reviewing = value
         let action = selection ? "Apply" : "Apply all"
@@ -778,14 +802,14 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         latestID = id
         append(.proposal(title), text)
     }
-    func clear() {
+    func clear(keepingDraft: Bool = false) {
         cancelDictation()
-        clearSelectionProposal()
+        if !keepingDraft || selectionReview != nil { clearSelectionProposal() }
         for entry in entries { entry.removeFromSuperview() }
         entries.removeAll()
         latestID = nil
         reviewing = false
-        input.string = ""
+        if !keepingDraft { input.string = "" }
         setStatus("")
         update()
     }
@@ -849,6 +873,9 @@ final class WritingChatView: NSView, NSTextViewDelegate {
 
         quickNote.alignment = .right
         quickNote.toolTip = "Quick edits send only the selected text and editing instructions."
+        ChatStyle.button(cancelCustom, "Cancel custom edit", self, #selector(cancelCustomEdit), title: "Cancel")
+        quickBar.addSubview(customTitle)
+        quickBar.addSubview(cancelCustom)
         for item in [quickIcon, selectedText, quickNote] as [NSView] { quickBar.addSubview(item) }
         for (i, button) in quickButtons.enumerated() {
             let (key, help) = Self.quickActions[i]
@@ -945,7 +972,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     private func update() {
         let speaking = dictation.isActive
         let locked = busy || reviewing || paused || speaking
-        welcome.isHidden = !entries.isEmpty || locked
+        welcome.isHidden = !entries.isEmpty || locked || isCustomEdit
         service.isEnabled = !locked
         undo.isHidden = !canUndo
         undo.isEnabled = !locked
@@ -969,7 +996,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         if speaking && waveform.isHidden { voiceProgress.startAnimation(nil) }
         else { voiceProgress.stopAnimation(nil) }
         pause.isHidden = !busy || !canPause
-        input.isEditable = !speaking
+        input.isEditable = !speaking && !(busy && isCustomEdit)
         inputScroll.isHidden = speaking && input.string.isEmpty
         modelPicker.isHidden = speaking || modelID.isEmpty
         modelPicker.isEnabled = !locked && !loadingModels
@@ -992,19 +1019,27 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         policy.toolTip = selectionOnly ? "Selection edits always require review." : automatic ? "Apply proposed edits automatically" : "Review proposed edits before applying"
         policy.contentTintColor = automatic ? ChatStyle.accent : ChatStyle.secondary
         scope.toolTip = selectionOnly ? "Use the passage selected in the editor" : "Work with the current project"
-        hint.stringValue = beforeCustom != nil ? "Describe how to revise this selection…"
+        hint.stringValue = isCustomEdit ? "Describe the edit, then press Return…"
             : selectionOnly ? "Ask about the selected text…" : "Ask about this project…"
         hint.isHidden = speaking || !input.string.isEmpty
         send.image = ChatStyle.symbol(busy ? "stop.fill" : "arrow.up", size: busy ? 12 : 16)
         send.toolTip = busy ? "Stop generation" : "Send message"
         send.setAccessibilityLabel(send.toolTip)
-        send.isEnabled = busy || (!locked && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        send.layer?.backgroundColor = (busy ? ChatStyle.ink : send.isEnabled ? ChatStyle.accent : ChatStyle.line).cgColor
         updateSelection()
     }
 
     private func updateSelection() {
-        quickBar.isHidden = selectionLength == 0 || busy || reviewing || paused || dictation.isActive
+        let locked = busy || reviewing || paused || dictation.isActive
+        send.isEnabled = busy || (!locked && (!selectionOnly || selectionLength > 0) &&
+            !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        send.layer?.backgroundColor = (busy ? ChatStyle.ink : send.isEnabled ? ChatStyle.accent : ChatStyle.line).cgColor
+        quickBar.isHidden = locked || (selectionLength == 0 && !isCustomEdit)
+        for button in quickButtons { button.isHidden = isCustomEdit }
+        customTitle.isHidden = !isCustomEdit
+        cancelCustom.isHidden = !isCustomEdit
+        if isCustomEdit {
+            customTitle.stringValue = selectionLength > 0 ? "Custom edit · " + selectedText.stringValue : "Custom edit · Select text first"
+        }
         let whereTo = [file ?? "", destination].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         if selectionOnly && !reviewing {
             context.stringValue = selectionLength == 0 ? "Select text in the editor before sending."
@@ -1050,7 +1085,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
         let spacing: CGFloat = short ? 6 : 9
         // Reserve a readable part of the transcript even with a long draft,
         // an error and all four selection actions in the shortest split.
-        let compactQuick = h < 290 || (h < 360 && (!entries.isEmpty || !status.string.isEmpty))
+        let compactQuick = isCustomEdit || h < 290 || (h < 360 && (!entries.isEmpty || !status.string.isEmpty))
         let quickHeader: CGFloat = compactQuick ? 0 : tight ? 22 : 26
         let quickRow: CGFloat = tight ? 28 : 32
         let quickHeight: CGFloat = quickBar.isHidden ? 0 : quickHeader + quickRow + (short ? 6 : tight ? 8 : 12)
@@ -1136,6 +1171,8 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             let gap: CGFloat = width < 420 ? 6 : 8
             bottom -= quickHeight
             quickBar.frame = NSRect(x: edge, y: bottom, width: width, height: quickHeader + quickRow)
+            customTitle.frame = NSRect(x: 4, y: floor((quickRow - 18) / 2), width: width - 80, height: 18)
+            cancelCustom.frame = NSRect(x: width - 68, y: 0, width: 68, height: quickRow)
             for note in [quickIcon, selectedText, quickNote] as [NSView] { note.isHidden = compactQuick }
             quickIcon.frame = NSRect(x: 1, y: 0, width: 18, height: 18)
             let note: CGFloat = width < 420 ? 94 : 211
@@ -1379,9 +1416,9 @@ final class WritingChatView: NSView, NSTextViewDelegate {
             focus()
             return
         }
-        if sender === scope, !selectionOnly, let saved = beforeCustom {
-            beforeCustom = nil
-            policy.selectItem(at: saved.automatic ? 1 : 0)
+        if sender === scope, !selectionOnly, isCustomEdit {
+            cancelCustomEdit()
+            scope.selectItem(at: 0)
         }
         if selectionOnly { policy.selectItem(at: 0) }
         automatic = policy.indexOfSelectedItem == 1
@@ -1391,7 +1428,7 @@ final class WritingChatView: NSView, NSTextViewDelegate {
 
     @objc private func submit() {
         if busy { onStop?(); return }
-        guard !reviewing, !paused, !dictation.isActive, !input.hasMarkedText(), let onSend else { return }
+        guard send.isEnabled, !reviewing, !paused, !dictation.isActive, !input.hasMarkedText(), let onSend else { return }
         let prompt = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         input.string = ""
@@ -1409,6 +1446,10 @@ final class WritingChatView: NSView, NSTextViewDelegate {
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)), dictation.isActive {
             cancelDictation()
+            return true
+        }
+        if selector == #selector(NSResponder.cancelOperation(_:)), isCustomEdit, !textView.hasMarkedText() {
+            cancelCustomEdit()
             return true
         }
         guard selector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }

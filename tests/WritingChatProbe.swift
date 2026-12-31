@@ -225,10 +225,20 @@ private final class FakeDictationInput: WritingDictation.Source {
         func textView(_ label: String) -> NSTextView {
             views(chat).compactMap { $0 as? NSTextView }.first { $0.accessibilityLabel() == label }!
         }
-        func preview(_ index: Int) {
-            let mode = views(chat).compactMap { $0 as? NSSegmentedControl }.first {
+        func previewMode() -> NSSegmentedControl {
+            views(chat).compactMap { $0 as? NSSegmentedControl }.first {
                 $0.accessibilityLabel() == "Suggestion or changes"
             }!
+        }
+        func checkDefaultPreview() {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+            layout()
+            precondition(previewMode().selectedSegment == 1)
+            precondition(!textView("Changes to review").isHiddenOrHasHiddenAncestor)
+            precondition(textView("Suggested LaTeX").isHiddenOrHasHiddenAncestor)
+        }
+        func preview(_ index: Int) {
+            let mode = previewMode()
             mode.selectedSegment = index
             precondition(mode.sendAction(mode.action, to: mode.target))
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
@@ -264,11 +274,37 @@ private final class FakeDictationInput: WritingDictation.Source {
         chat.setAutomatic(true)
         chat.setSelectionLength(original.count)
         click("Custom…")
-        precondition(input.string == draft && scope.title == "Selection" && !chat.automatic)
+        precondition(input.string.isEmpty && scope.title == "Selection" && !chat.automatic)
         precondition(host.firstResponder === input)
+        checkQuick(false)
+        precondition(!control("Send message").isEnabled)
+        host.setContentSize(NSSize(width: 636, height: 594))
+        layout()
+        let customTop = bar.convert(bar.bounds, to: chat).minY - 12
+        try capture("custom-edit", region: NSRect(x: 0, y: customTop, width: chat.bounds.width,
+                                                  height: chat.bounds.height - customTop))
+        host.setContentSize(NSSize(width: 370, height: 400))
+        chat.setDraft("Only a custom instruction.")
+        chat.clear(keepingDraft: true)
+        precondition(input.string == "Only a custom instruction." && scope.title == "Selection")
+        chat.setSelectionLength(0)
+        precondition(!control("Send message").isEnabled)
+        layout()
+        click("Cancel custom edit")
+        precondition(input.string == draft && scope.title == "Project" && chat.automatic)
+        chat.setSelectionLength(original.count)
+        click("Custom…")
+        precondition(chat.textView(input, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        precondition(input.string == draft && scope.title == "Project" && chat.automatic)
+        click("Custom…")
+        chat.setDraft("Do not put this in the project draft.")
+        scope.selectItem(at: 0)
+        precondition(scope.sendAction(scope.action, to: scope.target))
+        precondition(input.string == draft && scope.title == "Project" && chat.automatic)
+        click("Custom…")
         chat.setDraft("请保留原文的引文和公式。")
         click("Send message")
-        precondition(sent?.1 == true && sent?.2 == false)
+        precondition(sent?.0 == "请保留原文的引文和公式。" && sent?.1 == true && sent?.2 == false)
         chat.setBusy(true)
         chat.setReviewPending(false)
         chat.setBusy(false)
@@ -284,7 +320,7 @@ private final class FakeDictationInput: WritingDictation.Source {
         let edit = textView("Suggested LaTeX")
         precondition(edit.isEditable && edit.string == suggestion && textView("Message").string == draft)
         precondition(views(chat).compactMap { $0 as? NSTextView }.contains { $0.string.contains("摘要和结果部分") })
-        preview(1)
+        checkDefaultPreview()
         let comparison = textView("Changes to review")
         precondition(!comparison.isEditable && comparison.string == combined)
         let removed = (combined as NSString).range(of: "it can be clearly seen").location
@@ -312,10 +348,14 @@ private final class FakeDictationInput: WritingDictation.Source {
         chat.clearSelectionProposal()
         checkQuick(true)
         precondition(input.string == draft && scope.title == "Project" && chat.automatic)
-        chat.setSelectionProposal(suggestion, original: original, id: "second")
+        chat.setSelectionProposal(suggestion, original: original, id: "second", shortening: true)
         delayed?(["text": "Stale response", "spans": []])
-        preview(1)
+        checkDefaultPreview()
         precondition(textView("Changes to review").string == combined)
+        preview(0)
+        let next = textView("Suggested LaTeX")
+        next.insertText(long, replacementRange: NSRange(location: 0, length: 0))
+        precondition(views(chat).compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Not shorter" })
         click("Discard")
         chat.setReviewPending(false)
         precondition(discarded == 2 && applied == "quick")
@@ -621,7 +661,7 @@ private final class FakeDictationInput: WritingDictation.Source {
         chat.showPause(false)
         chat.setStatus("")
         chat.setSelectionProposal(suggestion, original: original, id: "compact")
-        preview(1)
+        checkDefaultPreview()
         try splits("review") {
             precondition(!control("Apply").isHiddenOrHasHiddenAncestor)
             let pane = textView("Changes to review").enclosingScrollView!

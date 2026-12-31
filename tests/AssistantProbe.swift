@@ -5,6 +5,10 @@ import Cocoa
 private final class ExampleAPI: URLProtocol {
     static let excerpt = "We make use of the telescope in order to observe the blue comet."
     static let suggestion = "We observe the blue comet through the telescope."
+    static let shortened = "We use the telescope to see the blue comet."
+    static let translated = "我们用望远镜观测这颗蓝色彗星。"
+    static let custom = "Begin the sentence with the instrument."
+    static let tailored = "The telescope lets us observe the blue comet."
     private static let lock = NSLock()
     private static var requests = [String]()
     static var prompts: [String] {
@@ -30,11 +34,23 @@ private final class ExampleAPI: URLProtocol {
         let data = Data(messages.last!["content"]!.utf8)
         let input = try! JSONSerialization.jsonObject(with: data) as! [String:String]
         precondition(input.count == 2 && input["passage"] == Self.excerpt)
+        let instruction = input["request"]!
+        let output: String
+        // Match the actual provider payload independently of the app's preset table.
+        if instruction == "Polish for clarity and academic style. Preserve the original meaning and language." {
+            output = Self.suggestion
+        } else if instruction.hasPrefix("Shorten") && instruction.contains("25–35%") {
+            output = Self.shortened
+        } else if instruction.hasPrefix("Translate") && instruction.contains("Simplified Chinese") {
+            output = Self.translated
+        } else if instruction == Self.custom {
+            output = Self.tailored
+        } else { fatalError("Unexpected selection request") }
         Self.lock.lock()
-        Self.requests.append(input["request"]!)
+        Self.requests.append(instruction)
         Self.lock.unlock()
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
-        let reply = try! JSONSerialization.data(withJSONObject: ["choices":[["message":["role":"assistant","content":Self.suggestion],"finish_reason":"stop"]]])
+        let reply = try! JSONSerialization.data(withJSONObject: ["choices":[["message":["role":"assistant","content":output],"finish_reason":"stop"]]])
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: reply)
         client?.urlProtocolDidFinishLoading(self)
@@ -126,7 +142,8 @@ private final class ExampleAPI: URLProtocol {
 
         // Presets always require review, even when the project would auto-apply edits.
         view.setAutomatic(true)
-        for task in ["Shorten", "Translate", "Polish"] {
+        for (task, expected) in [("Shorten", ExampleAPI.shortened), ("Translate", ExampleAPI.translated),
+                                 ("Polish", ExampleAPI.suggestion)] {
             let start = ExampleAPI.count
             let action = button(task)!
             precondition(action.isEnabled && !action.visibleRect.isEmpty)
@@ -139,16 +156,30 @@ private final class ExampleAPI: URLProtocol {
             checkChat()
             precondition(chat.pendingID != nil && button("Apply all") == nil)
             precondition(button("Apply")?.isEnabled == true && button("Discard")?.isEnabled == true)
-            precondition(ExampleAPI.count == start + 1 && ExampleAPI.prompts.last == ManuscriptAssistant.presets[task])
+            precondition(ExampleAPI.count == start + 1)
             let proposal = fields().first { $0.accessibilityLabel() == "Suggested LaTeX" }!
-            precondition(proposal.isEditable && !proposal.isHiddenOrHasHiddenAncestor)
-            precondition(proposal.string == ExampleAPI.suggestion && disk() == text && editor.string == text)
+            let mode = views(view).compactMap { $0 as? NSSegmentedControl }.first {
+                $0.segmentCount == 2 && $0.label(forSegment: 0) == "Suggestion" && $0.label(forSegment: 1) == "Changes"
+            }!
+            precondition(mode.selectedSegment == 1 && proposal.isHiddenOrHasHiddenAncestor)
+            wait("initial inline diff") {
+                fields().contains {
+                    $0.accessibilityLabel() == "Changes to review" && !$0.isEditable && !$0.isHiddenOrHasHiddenAncestor &&
+                    $0.string.contains("telescope") && $0.string.contains("order")
+                }
+            }
+            precondition(proposal.string == expected && disk() == text && editor.string == text)
+            if task == "Shorten" {
+                precondition(views(view).compactMap { $0 as? NSTextField }.contains {
+                    $0.stringValue == "\(ExampleAPI.excerpt.count) → \(expected.count)"
+                })
+            }
             if task == "Polish" {
+                mode.selectedSegment = 0
+                precondition(mode.sendAction(mode.action, to: mode.target))
+                precondition(proposal.isEditable && !proposal.isHiddenOrHasHiddenAncestor)
                 let adjusted = "Through the telescope we observe the blue comet."
                 proposal.insertText(adjusted, replacementRange: NSRange(location: 0, length: proposal.string.utf16.count))
-                let mode = views(view).compactMap { $0 as? NSSegmentedControl }.first {
-                    $0.segmentCount == 2 && $0.label(forSegment: 0) == "Suggestion" && $0.label(forSegment: 1) == "Changes"
-                }!
                 mode.selectedSegment = 1
                 precondition(mode.sendAction(mode.action, to: mode.target))
                 wait("edited inline diff") {
@@ -168,7 +199,7 @@ private final class ExampleAPI: URLProtocol {
                 if task == "Translate" {
                     select(caret)
                     button("Apply")!.performClick(nil)
-                    precondition(chat.pendingID != nil && disk() == text && proposal.string == ExampleAPI.suggestion)
+                    precondition(chat.pendingID != nil && disk() == text && proposal.string == expected)
                     select(excerpt)
                 }
                 button("Discard")!.performClick(nil)
@@ -183,6 +214,20 @@ private final class ExampleAPI: URLProtocol {
         precondition(scope.titleOfSelectedItem == "Selection" && !view.automatic && host.firstResponder === composer)
         precondition(!chat.busy && chat.pendingID == nil && editor.selectedRange() == excerpt)
         precondition(ExampleAPI.count == before + 3)
+        precondition(composer.string.isEmpty && button("Cancel") != nil)
+        view.setDraft(String(repeating: "x", count: 16001))
+        button("Send message")!.performClick(nil)
+        spin()
+        precondition(view.isCustomEdit && composer.string.count == 16001 && ExampleAPI.count == before + 3)
+        view.setDraft(ExampleAPI.custom)
+        button("Send message")!.performClick(nil)
+        wait("custom selection request") { chat.pendingID != nil || !chat.busy }
+        precondition(ExampleAPI.count == before + 4 && ExampleAPI.prompts.last == ExampleAPI.custom)
+        precondition(fields().contains { $0.accessibilityLabel() == "Suggested LaTeX" && $0.string == ExampleAPI.tailored })
+        precondition(disk() == text && editor.string == text)
+        button("Discard")!.performClick(nil)
+        checkProjectDraft()
+        precondition(view.automatic)
         paper.ui.onAssistant?()
         precondition(!chat.visible)
         drain()
@@ -197,6 +242,10 @@ private final class ExampleAPI: URLProtocol {
                      env["LATEX_DESK_HOME"] == root + "/desk" && env["CODEX_HOME"] == root + "/codex" &&
                      env["DESK_PROBE_RESOURCES"] == root + "/resources")
         NSApplication.shared.setActivationPolicy(.prohibited)
+        let chinese = #"我们用望远镜观测这颗蓝色彗星，见图~\ref{fig:comet-at-dusk} 和 \cite{example2023}。"#
+        precondition(ManuscriptAssistant.preset("Translate", passage: chinese)!.instruction.contains("academic English"))
+        precondition(ManuscriptAssistant.preset("Translate", passage: ExampleAPI.excerpt)!.instruction.contains("Simplified Chinese"))
+        precondition(ManuscriptAssistant.preset("Translate", passage: "A blue comet")!.instruction.contains("Simplified Chinese"))
         let guardTimer = Timer(timeInterval: 0.1, repeats: true) { _ in
             precondition(NSApp.modalWindow == nil, "Unexpected modal dialog")
         }
@@ -294,8 +343,7 @@ private final class ExampleAPI: URLProtocol {
         print("Custom API request used the selected excerpt only. No MCP, Codex login or key.")
         let field = views(panel).compactMap { $0 as? NSTextView }.first { $0.string == suggestion }!
         precondition(field.undoManager !== editor.undoManager)
-        mode.selectedSegment = 1
-        panel.switchPreview()
+        precondition(mode.selectedSegment == 1 && field.isHiddenOrHasHiddenAncestor)
         wait("inline diff") {
             views(panel).compactMap { $0 as? NSTextView }.contains {
                 !$0.isEditable && $0.string.contains("telescope") && $0.string.contains("order")
@@ -338,6 +386,7 @@ private final class ExampleAPI: URLProtocol {
         let draft = paper.assistant!
         precondition(views(draft).compactMap { $0 as? NSPopUpButton }.first?.titleOfSelectedItem == "Draft")
         draft.receiveProposal("New sentence. ")
+        precondition(views(draft).compactMap { $0 as? NSSegmentedControl }.first?.selectedSegment == 0)
         draft.applyProposal()
         spin()
         precondition(disk() == text.replacingOccurrences(of: excerpt, with: "New sentence. " + excerpt))

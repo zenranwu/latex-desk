@@ -320,7 +320,7 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <p>历史记录保存在本机，包含项目目录内已保存的 UTF-8 LaTeX、BibTeX、样式和文本文件。每份快照最多 2,000 个文件、合计 20 MB，单文件最多 2 MB。图片、其他二进制文件、隐藏文件、链接和输出目录不参与。相同内容会去重，历史不会自动清理。请另行备份包含图片和附件的完整项目。</p>
 </section>
 
-<section id="chat" data-group="AI 助手" data-keywords="AI Project Chat Selection Review Automatic Apply all Discard Undo Forget Project Access Edit Selection Continue Pause Dictation Multi-agent Ultra Astra 多智能体 推理强度 超时 语音输入">
+<section id="chat" data-group="AI 助手" data-keywords="AI Project Chat Selection Polish Shorten Translate Custom edit Changes Suggestion Review Automatic Apply all Discard Undo Forget Project Access Edit Selection Continue Pause Dictation Multi-agent Ultra Astra 多智能体 推理强度 超时 语音输入">
   <h2>让 AI 修改一段话或整篇论文</h2>
   <p>打开稿件，点工具栏的 <strong>AI</strong>，或按 <kbd>⌥⌘A</kbd> 打开 <strong>Manuscript → Project Chat</strong>。对话在 PDF 下方展开，左侧源码保持原有高度。先看顶部的服务名，第一次使用可先<a href="#models">设置模型</a>。内置聊天可以在 <strong>MCP Off</strong> 时使用。</p>
   <p>上下拖动 PDF 与聊天之间的横线可以调整比例，每篇稿件分别记住。聊天时仍然可以翻页、缩放和双击 PDF 跳回源码。点聊天右上角的 <strong>×</strong> 或再按 <kbd>⌥⌘A</kbd> 收起对话，PDF 重新铺满右侧。再次展开时，同一标签里的对话和输入草稿仍在。退出应用前请另存需要保留的对话。</p>
@@ -342,15 +342,17 @@ footer a{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:500;
   <p><strong>Step</strong> 后的数字代表当前步骤。<strong>Connecting</strong> 表示正在连接，<strong>Waiting for reply</strong> 表示请求已发出，<strong>Receiving reply</strong> 表示开始收到数据。用时按步骤单独计算。等待回答时，应用不会在 150 秒强制结束任务。模型请求的行号超过文件末尾时，助手会标明总行数，继续读取同批其他文件。可以手动暂停，断网、服务超时、接口返回空内容或无法解析的数据、连续读取而没有新内容时也会暂停。如果提示收到了网页，先核对服务地址和网络代理。点 <strong>Continue</strong> 接着处理。中断的请求会重发一次，服务可能再次计费。已完成的写入和编译不会因重试而重复执行。</p>
   <figure class="composer"><button aria-label="放大暂停和继续按钮"><img src="images/chat-continue.png" alt="暂停的项目聊天保留读取进度，右下角有 Continue 和 End task。"></button><figcaption>选择 Continue 续接，选择 End task 放弃本轮进度。</figcaption></figure>
   <p>暂停时可以收起对话，保留稿件标签即可。进度只保存在本次运行的内存中。若相关文件、授权或服务发生变化，助手会先拦下过期请求。点 <strong>End task</strong> 结束本轮，核对文件后再开始新任务。关闭稿件、退出应用或点停止会清除续接进度。</p>
-  <h3>选中一段话，直接润色</h3>
+  <h3>润色、精简或翻译选区</h3>
+  <p>以下操作适用于 0.6.8 构建 25。使用构建 23 时，<strong>Translate</strong> 固定译成英语，生成后请手动切换到 <strong>Changes</strong> 查看差异。</p>
   <ol>
-    <li>在左侧源码里框选一段文字。右侧聊天框上方会出现一排快捷按钮。先框选再打开 <strong>AI</strong> 也可以。仅框选不会发送内容。</li>
-    <li>点 <strong>Polish</strong> 润色、<strong>Shorten</strong> 精简，或 <strong>Translate</strong> 译成学术英语。点一下就会把指令和选区发给当前服务，无需另写要求，也不用切换 Project 或授权整个项目。</li>
-    <li>建议会直接显示在当前对话里。在 <strong>Suggestion</strong> 中查看或手动修改建议，切到 <strong>Changes</strong> 对照原文。保留左侧原选区，点 <strong>Apply</strong> 替换并保存。点 <strong>Discard</strong> 放弃建议，原文保持不变。按 <kbd>⌘Z</kbd> 可撤销，按 <kbd>⌘S</kbd> 重新编译。</li>
+    <li>在左侧源码里框选一段或连续几段文字。右侧聊天框上方会出现一排快捷按钮。先框选再打开 <strong>AI</strong> 也可以。仅框选不会发送内容。</li>
+    <li>点 <strong>Polish</strong> 用原语言润色。<strong>Shorten</strong> 要求在保留科学细节的前提下把行文缩短约 25%–35%，预览显示修改前后的字符数（含 LaTeX 命令）。改写后字符数持平或增加时，预览会显示 <strong>Not shorter</strong>。如果模型原样返回选区，应用会提示内容与原文相同。<strong>Translate</strong> 将英文译成简体中文，将中文等其他语言译成学术英语。点任一按钮会把对应指令和选区发给当前服务，无需授权整个项目。</li>
+    <li>选区建议默认在 <strong>Changes</strong> 里显示增删。想微调措辞，可切到 <strong>Suggestion</strong> 编辑，再切回 <strong>Changes</strong> 核对。保留左侧原选区，点 <strong>Apply</strong> 替换并保存。点 <strong>Discard</strong> 放弃建议，原文保持不变。按 <kbd>⌘Z</kbd> 可撤销，按 <kbd>⌘S</kbd> 重新编译。</li>
   </ol>
   <figure><button aria-label="放大选区快捷按钮"><img src="images/quick-edit.png" alt="选中源码后，聊天输入框上方出现 Polish、Shorten、Translate、Custom 四个按钮。"></button><figcaption>即使下方仍显示 Project，这四个按钮也只处理选区。快捷操作不会发出输入框里尚未发送的草稿。</figcaption></figure>
   <figure><button aria-label="放大对话中的选区建议"><img src="images/selection-review.png" alt="在原聊天里对照修改。Changes 显示红色删除线和绿色新增内容。"></button><figcaption>在当前对话里查看修改。红色删除线表示删去的内容，绿色表示新增的内容。</figcaption></figure>
-  <p>想指定语气或翻译成其他语言，点 <strong>Custom…</strong>，原聊天框会切到 <strong>Selection</strong>。输入要求后按 <kbd>Return</kbd> 发送，按 <kbd>Shift</kbd> + <kbd>Return</kbd> 换行。选区修改始终需要审核，点 <strong>Apply</strong> 应用或点 <strong>Discard</strong> 放弃。</p>
+  <p>想指定语气、译文语言或精简幅度，点 <strong>Custom…</strong>。看到 <strong>Custom edit</strong> 后，在下方输入要求，例如“压缩到 60 个英文单词，保留公式和引用”。按 <kbd>Return</kbd> 发送，按 <kbd>Shift</kbd> + <kbd>Return</kbd> 换行。发送前可点 <strong>Cancel</strong> 或按 <kbd>Esc</kbd> 返回。取消、应用或放弃建议后，原来的聊天草稿会恢复。</p>
+  <figure class="composer"><button aria-label="放大自定义选区指令输入框"><img src="images/custom-edit.png" alt="Custom edit 显示选区长度和取消按钮，输入框等待自定义要求。"></button><figcaption>先确认选区，再输入要求。只有按 Return 或点发送按钮才会发送。</figcaption></figure>
   <p>想在光标处起草新文字，取消选区，打开 <strong>Manuscript → Edit Selection…</strong>，选择 <strong>Draft</strong>，输入写作要求后点 <strong>Generate</strong>。</p>
   <h3>跨章节统一术语</h3>
   <p>把同一篇论文的文件放在独立项目目录里。选 <strong>Project</strong> 和 <strong>Review</strong>，把下面的术语换成稿件里实际使用的词再发送。</p>

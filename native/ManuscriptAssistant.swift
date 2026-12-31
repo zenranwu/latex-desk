@@ -1,4 +1,5 @@
 import Cocoa
+import NaturalLanguage
 
 // Keep edits in the panel out of the manuscript’s undo stack.
 private final class WritingDraft: NSTextView {
@@ -392,14 +393,44 @@ final class ManuscriptAssistant: NSView, NSTextViewDelegate {
         updateControls()
     }
 
-    static let presets = [
-        "Polish": "Polish for clarity and academic style. Preserve the original meaning and language.",
-        "Shorten": "Make this passage more concise without removing scientific details.",
-        "Translate": "Translate the prose into academic English. Preserve the LaTeX commands."
-    ]
+    static func preset(_ task: String, passage: String) -> (instruction: String, label: String)? {
+        switch task {
+        case "Polish":
+            return ("Polish for clarity and academic style. Preserve the original meaning and language.", "Polish selection")
+        case "Shorten":
+            return ("""
+                Shorten the prose by about 25–35% in its original language. Remove redundancy, combine sentences \
+                and use direct phrasing. Make a meaningful cut even when the prose is fluent. Preserve the claims, \
+                qualifications, numbers, scientific details, paragraph breaks and LaTeX. If the target conflicts \
+                with accuracy, make the largest safe reduction. Never pad the result.
+                """, "Shorten selection")
+        case "Translate":
+            // Infer the direction from the prose, not the app locale, file name or citation keys.
+            // Only the language detector sees the stripped text. Send the exact original selection.
+            let prose = passage.replacingOccurrences(
+                of: #"\\(?:\w*cite\w*|\w*ref|label|begin|end)\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\[a-zA-Z]+|\$[^$]*\$"#,
+                with: " ", options: .regularExpression)
+            let detector = NLLanguageRecognizer()
+            detector.processString(prose)
+            // Short English headings can tie with unrelated languages. Prefer English
+            // when it's a close contender, without forcing longer passages into English.
+            let candidates = detector.languageHypotheses(withMaximum: 2)
+            let english = detector.dominantLanguage == .english ||
+                (candidates[.english] != nil && (candidates.values.max() ?? 0) < 0.7 &&
+                 prose.range(of: #"\p{Han}"#, options: .regularExpression) == nil)
+            let language = english ? "Simplified Chinese" : "academic English"
+            return ("""
+                Translate all prose into \(language). Return only the translation, without repeating the source. \
+                Preserve paragraph breaks, equations, LaTeX commands, reference keys, numbers and units exactly. \
+                Translate human-readable text inside formatting commands.
+                """, english ? "Translate selection → 中文" : "Translate selection → English")
+        default:
+            return nil
+        }
+    }
 
     @objc private func taskChanged() {
-        input.reset(Self.presets[task.titleOfSelectedItem ?? ""] ?? "")
+        input.reset(Self.preset(task.titleOfSelectedItem ?? "", passage: target?.passage ?? "")?.instruction ?? "")
         updateControls()
         window?.makeFirstResponder(input)
         input.setSelectedRange(NSRange(location: 0, length: input.string.utf16.count))
@@ -482,8 +513,8 @@ final class ManuscriptAssistant: NSView, NSTextViewDelegate {
         received = true
         proposal.reset(text)
         proposal.scrollToBeginningOfDocument(nil)
-        mode.selectedSegment = 0
-        updateControls()
+        mode.selectedSegment = target?.passage.isEmpty == false ? 1 : 0
+        switchPreview()
         message("Review or edit the suggestion. Apply saves it. ⌘S builds the PDF.")
     }
     func textDidChange(_ notification: Notification) { updateControls() }

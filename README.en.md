@@ -86,13 +86,28 @@ Click **AI** or press **⌥⌘A**. Keep writing on the left while you check the 
 
 ![An equation in the editor, its typeset form in the PDF and an explanation in a sample conversation.](docs/images/writing-split.png)
 
-### Revise one sentence
+### Revise a sentence or several paragraphs
 
-With chat open, select text in the editor. Choose **Polish** or **Shorten**, use **Translate** for academic English or choose **Custom…** to give your own instructions. The suggestion appears in the same conversation. Edit it, review **Changes**, then click **Apply** to replace the selection.
+> This section covers 0.6.8 build 25 on `main`. The 0.6.8 download above is build 23, where **Translate** always targets English and you open **Changes** manually.
+
+With chat open, select a sentence or several consecutive paragraphs in the editor. Four actions appear above the message box. Even in **Project** mode, they send only the selection and the editing instructions. The first three send immediately. **Custom…** waits for your instructions.
+
+| Action | What it does |
+| --- | --- |
+| **Polish** | Refines the wording in the original language while preserving meaning. |
+| **Shorten** | Aims to cut the prose by 25–35% while retaining scientific details. The preview shows the character counts before and after. |
+| **Translate** | Translates English into Simplified Chinese and other languages into academic English. The chat shows the target language. |
+| **Custom…** | Enter instructions under **Custom edit** and press Return to send. Press Esc or click **Cancel** to return to your previous chat draft. |
 
 <p align="center">
-  <img src="docs/images/quick-edit.png" width="540" alt="Four quick actions appear above the message box when you select text."><br>
-  <img src="docs/images/selection-review.png" width="540" alt="Review additions and deletions in the chat before applying a suggestion.">
+  <img src="docs/images/quick-edit.png" width="48%" alt="Four quick actions appear above the message box when you select text.">
+  <img src="docs/images/custom-edit.png" width="48%" alt="Custom edit shows a separate prompt and a Cancel button.">
+</p>
+
+Suggestions open in **Changes** with deletions struck through in red and additions highlighted in green. Switch to **Suggestion** to edit the wording, then return to **Changes** to review it. Click **Apply** to replace and save the selection or **Discard** to keep your original.
+
+<p align="center">
+  <img src="docs/images/selection-review.png" width="540" alt="Review changes across two paragraphs before applying a suggestion.">
 </p>
 
 ### Choose a model, dictate a message or resume a task

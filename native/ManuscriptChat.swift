@@ -51,7 +51,7 @@ final class ManuscriptChat {
     private var pending: Pending?
     private enum Checkpoint {
         case project(String?)
-        case selection(ReviewedSource, String)
+        case selection(ReviewedSource, String, shortening: Bool)
     }
     private var inflight: Checkpoint?
     private var paused: Checkpoint?
@@ -146,10 +146,8 @@ final class ManuscriptChat {
 
     private func clearForModelChange() {
         cancelModelLookup()
-        let draft = view.draft
         effort = nil
-        reset()
-        if !draft.isEmpty { view.setDraft(draft) }
+        reset(keepingDraft: true)
     }
 
     private func cancelModelLookup() {
@@ -215,21 +213,20 @@ final class ManuscriptChat {
             view.beginCustomEdit()
             return
         }
-        guard let prompt = ManuscriptAssistant.presets[task] else { return }
         begin()
         do {
             try verify()
             guard let settings else { throw DeskError("Choose an AI service first.") }
-            try selectedText(prompt, settings, paper, label: task + " selection")
+            try selectedText(task, settings, paper, preset: true)
         } catch { finish(error.localizedDescription) }
     }
 
-    private func reset() {
+    private func reset(keepingDraft: Bool = false) {
         guard !busy else { return }
         multiAgent = false
         view.setMultiAgent(available: canUseMultiAgent, enabled: false)
         history.removeAll()
-        view.clear()
+        view.clear(keepingDraft: keepingDraft)
         view.setAutomatic(false)
         view.focus()
     }
@@ -363,7 +360,7 @@ final class ManuscriptChat {
         do {
             try verify()
             switch checkpoint {
-            case .selection(let selection, _):
+            case .selection(let selection, _, _):
                 try selection.check(paper, checkSelection: true)
             case .project:
                 guard let turn, grant != nil, turn.settings.identity == settings.identity else {
@@ -382,8 +379,8 @@ final class ManuscriptChat {
         view.setPaused(false)
         begin()
         switch checkpoint {
-        case .selection(let selection, let input):
-            generateSelection(selection, settings, input)
+        case .selection(let selection, let input, let shortening):
+            generateSelection(selection, settings, input, shortening: shortening)
         case .project(let input):
             if input == nil { turn?.continueBatch() }
             step(retrying: input)
@@ -441,8 +438,12 @@ final class ManuscriptChat {
                 self.startProject(prompt, settings, key, automatic)
             }
         } catch {
-            finish(error.localizedDescription)
+            // A rejected custom instruction belongs in its selection composer, never in Project.
+            let custom = view.isCustomEdit
+            finish()
+            if custom { view.beginCustomEdit() }
             view.setDraft(prompt)
+            view.setStatus(error.localizedDescription)
         }
     }
 
@@ -462,21 +463,24 @@ final class ManuscriptChat {
         }
     }
 
-    private func selectedText(_ prompt: String, _ settings: WritingAISettings, _ paper: Manuscript, label: String? = nil) throws {
+    private func selectedText(_ prompt: String, _ settings: WritingAISettings, _ paper: Manuscript, preset: Bool = false) throws {
         let selection = try ReviewedSource(paper)
         guard paper.ui.editor.selectedRanges.count == 1,
               !selection.passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw DeskError("Select a passage or choose Project for a whole-project request.")
         }
         try selection.check(paper, checkSelection: true)
-        let request = try ManuscriptAssistant.request(instruction: prompt, passage: selection.passage)
-        view.addUser(label ?? prompt)
-        generateSelection(selection, settings, request)
+        let action = preset ? ManuscriptAssistant.preset(prompt, passage: selection.passage) : nil
+        guard !preset || action != nil else { throw DeskError("Unknown selection action.") }
+        let request = try ManuscriptAssistant.request(instruction: action?.instruction ?? prompt, passage: selection.passage)
+        view.addUser(action?.label ?? prompt)
+        generateSelection(selection, settings, request, shortening: preset && prompt == "Shorten")
     }
 
-    private func generateSelection(_ selection: ReviewedSource, _ settings: WritingAISettings, _ request: String) {
+    private func generateSelection(_ selection: ReviewedSource, _ settings: WritingAISettings, _ request: String, shortening: Bool) {
         let id = ticket, client = makeWriter()
-        startRequest(client, checkpoint: .selection(selection, request), label: "Selection · Step 1")
+        let checkpoint = Checkpoint.selection(selection, request, shortening: shortening)
+        startRequest(client, checkpoint: checkpoint, label: "Selection · Step 1")
         client.generate(provider: settings.provider, model: settings.model,
                         instructions: ManuscriptAssistant.directions, input: request, reasoningEffort: effort) { [weak self, weak client] result in
             guard let self, let client, self.ticket == id, self.writer === client else { return }
@@ -485,7 +489,7 @@ final class ManuscriptChat {
             do {
                 try self.verify()
                 if case .failure(let error) = result, CodexWriter.canResume(error) {
-                    self.suspend(.selection(selection, request), reason: error.localizedDescription)
+                    self.suspend(checkpoint, reason: error.localizedDescription)
                     return
                 }
                 let text = try result.get()
@@ -496,7 +500,7 @@ final class ManuscriptChat {
                 self.pending = .selection(selection, text)
                 self.view.setBusy(false)
                 self.view.setStatus("")
-                self.view.setSelectionProposal(text, original: selection.passage, id: reviewID)
+                self.view.setSelectionProposal(text, original: selection.passage, id: reviewID, shortening: shortening)
             } catch { self.finish(error.localizedDescription) }
         }
     }

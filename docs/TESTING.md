@@ -142,7 +142,7 @@ bash tests/codex-writer.sh
 
 ## 0.6.2 选区快捷操作
 
-运行 `bash tests/writing-chat.sh` 检查窄窗口、焦点、输入草稿和审核状态，选区工具条预览保存在 `build/quick-edit.png`。运行 `bash tests/assistant.sh` 检查先框选和先打开 AI 两种顺序。框选、取消和 Custom 均不应发请求。Polish、Shorten、Translate 每次只向模拟服务发一次请求，只包含指令和所选正文。对照改动后点 Apply，验证撤销和返回原对话。
+运行 `bash tests/writing-chat.sh` 检查窄窗口、焦点、输入草稿和审核状态，选区工具条和自定义输入预览保存在 `build/quick-edit.png` 和 `build/custom-edit.png`。运行 `bash tests/assistant.sh` 检查先框选和先打开 AI 两种顺序。模拟服务根据收到的指令返回不同结果，逐项核对原语言润色、精简目标和字符数、中英翻译方向、自定义要求。打开 Custom、取消或本地校验失败均不发请求。每次有效提交只发送一次指令和选区，默认在 Changes 审核，验证手动编辑、Apply、撤销和原聊天草稿恢复。
 
 ## 0.6.3 原生稿件标签与对话内审核
 

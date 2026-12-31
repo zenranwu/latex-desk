@@ -86,13 +86,28 @@
 
 ![示例稿件和模拟对话。左边的公式、右上的 PDF 和右下的解释可以同时核对。](docs/images/writing-split.png)
 
-### 只改一句
+### 修改选中的一句或几段
 
-打开聊天后，选中源码。在输入框上方选择 **Polish** 润色、**Shorten** 精简、**Translate** 译成学术英语，或用 **Custom…** 自己写要求。建议会出现在同一对话里。可以先改写建议、查看 **Changes**，再点 **Apply** 替换选区。
+> 下面介绍的是 `main` 分支的 0.6.8 构建 25。上方下载的 0.6.8 安装包是构建 23，其中 **Translate** 固定译成英语，查看差异需手动切到 **Changes**。
+
+在左侧选中一段或连续几段源码，右侧输入框上方会出现四个按钮。即使底部显示 **Project**，这些按钮也只发送选区和相应指令。点前三个按钮会立即发送，点 **Custom…** 可以先输入要求。
+
+| 操作 | 效果 |
+| --- | --- |
+| **Polish** | 用原语言润色，保留原意。 |
+| **Shorten** | 以精简约 25%–35% 为目标，优先保留科学细节。预览会显示修改前后的字符数。 |
+| **Translate** | 英文译成简体中文，中文等其他语言译成学术英语。聊天记录会标明目标语言。 |
+| **Custom…** | 在 **Custom edit** 下输入自己的要求，按 Return 发送。按 Esc 或点 **Cancel** 可以回到原来的聊天草稿。 |
 
 <p align="center">
-  <img src="docs/images/quick-edit.png" width="540" alt="选中源码后，输入框上方出现四个快捷操作"><br>
-  <img src="docs/images/selection-review.png" width="540" alt="在同一对话里核对选区的删改并决定是否应用">
+  <img src="docs/images/quick-edit.png" width="48%" alt="选中源码后，输入框上方出现四个快捷操作">
+  <img src="docs/images/custom-edit.png" width="48%" alt="点 Custom 后，输入框显示自定义编辑提示和取消按钮">
+</p>
+
+建议默认打开 **Changes**，红色删除线标出删去的内容，绿色标出新增。想微调措辞，切到 **Suggestion** 编辑，再切回来核对。点 **Apply** 才会替换并保存选区。点 **Discard** 保留原文。
+
+<p align="center">
+  <img src="docs/images/selection-review.png" width="540" alt="在同一对话里核对两段文字的删改并决定是否应用">
 </p>
 
 ### 在输入框里选模型、听写和继续任务
